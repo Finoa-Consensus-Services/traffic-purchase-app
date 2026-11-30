@@ -253,7 +253,18 @@ function buildAmuletTemplateOnlyBodies(
   partyId: string,
   activeAtOffset: number,
 ): Record<string, unknown>[] {
-  return AMULET_TEMPLATE_IDS.map((templateId) => ({
+  const current = AMULET_TEMPLATE_IDS.map((templateId) => ({
+    eventFormat: {
+      filtersByParty: {
+        [partyId]: {
+          cumulative: templateFilterCumulative(templateId),
+        },
+      },
+      verbose: true,
+    },
+    activeAtOffset,
+  }));
+  const deprecated = AMULET_TEMPLATE_IDS.map((templateId) => ({
     filter: {
       filtersByParty: {
         [partyId]: {
@@ -264,6 +275,7 @@ function buildAmuletTemplateOnlyBodies(
     verbose: true,
     activeAtOffset,
   }));
+  return [...current, ...deprecated];
 }
 
 /** ACS request bodies for the ledger client. */
@@ -273,53 +285,51 @@ function buildActiveContractsBodies(
 ): Record<string, unknown>[] {
   const bodies: Record<string, unknown>[] = [];
 
-  bodies.push({
-    filter: {
-      filtersByParty: {
-        [partyId]: {
-          cumulative: interfaceFilterCumulative(HOLDING_INTERFACE_ID),
+  // Canton 3.6+ and Loop require eventFormat. Try every current-format query
+  // before deprecated bodies so a strict wallet never sees an avoidable error.
+  for (const interfaceId of [HOLDING_INTERFACE_ID, HOLDING_INTERFACE_ID_V2]) {
+    bodies.push({
+      eventFormat: {
+        filtersByParty: {
+          [partyId]: {
+            cumulative: interfaceFilterCumulative(interfaceId),
+          },
         },
+        verbose: true,
       },
-    },
-    verbose: true,
-    activeAtOffset,
-  });
+      activeAtOffset,
+    });
+  }
 
-  bodies.push({
-    eventFormat: {
-      filtersByParty: {
-        [partyId]: {
-          cumulative: interfaceFilterCumulative(HOLDING_INTERFACE_ID),
+  for (const templateId of AMULET_TEMPLATE_IDS) {
+    bodies.push({
+      eventFormat: {
+        filtersByParty: {
+          [partyId]: {
+            cumulative: templateFilterCumulative(templateId),
+          },
+        },
+        verbose: true,
+      },
+      activeAtOffset,
+    });
+  }
+
+  // Retain deprecated requests only as a compatibility fallback for older
+  // wallets/participants. Loop rejects these top-level fields.
+  for (const interfaceId of [HOLDING_INTERFACE_ID, HOLDING_INTERFACE_ID_V2]) {
+    bodies.push({
+      filter: {
+        filtersByParty: {
+          [partyId]: {
+            cumulative: interfaceFilterCumulative(interfaceId),
+          },
         },
       },
       verbose: true,
-    },
-    activeAtOffset,
-  });
-
-  bodies.push({
-    filter: {
-      filtersByParty: {
-        [partyId]: {
-          cumulative: interfaceFilterCumulative(HOLDING_INTERFACE_ID_V2),
-        },
-      },
-    },
-    verbose: true,
-    activeAtOffset,
-  });
-
-  bodies.push({
-    eventFormat: {
-      filtersByParty: {
-        [partyId]: {
-          cumulative: interfaceFilterCumulative(HOLDING_INTERFACE_ID_V2),
-        },
-      },
-      verbose: true,
-    },
-    activeAtOffset,
-  });
+      activeAtOffset,
+    });
+  }
 
   for (const templateId of AMULET_TEMPLATE_IDS) {
     bodies.push({
@@ -344,6 +354,7 @@ async function listAmuletHoldingsFromBodies(
 ): Promise<AmuletHolding[]> {
   let successfulResponses = 0;
   let lastError: unknown = null;
+  let lastCurrentFormatError: unknown = null;
   for (const body of bodies) {
     let response: unknown;
     try {
@@ -355,6 +366,9 @@ async function listAmuletHoldingsFromBodies(
       successfulResponses += 1;
     } catch (error) {
       lastError = error;
+      if ("eventFormat" in body) {
+        lastCurrentFormatError = error;
+      }
       continue;
     }
     const byCid = new Map<string, AmuletHolding>();
@@ -369,7 +383,11 @@ async function listAmuletHoldingsFromBodies(
     }
   }
 
-  if (successfulResponses === 0 && lastError) throw lastError;
+  if (successfulResponses === 0 && lastError) {
+    // A deprecated fallback's validation failure is less useful than the
+    // failure from the current Canton request that preceded it.
+    throw lastCurrentFormatError ?? lastError;
+  }
   return [];
 }
 

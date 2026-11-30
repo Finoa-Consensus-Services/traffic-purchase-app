@@ -69,6 +69,7 @@ test("formatInsufficientAmuletBalance is readable", () => {
 test("listAmuletHoldings queries Holding V2 and skips locked rows", async () => {
   const holdingV2 =
     "#splice-api-token-holding-v2:Splice.Api.Token.HoldingV2:Holding";
+  const activeBodies: unknown[] = [];
   const ledgerApi = async (params: {
     resource: string;
     body?: unknown;
@@ -76,6 +77,7 @@ test("listAmuletHoldings queries Holding V2 and skips locked rows", async () => 
     if (params.resource === "/v2/state/ledger-end") {
       return { offset: 50 };
     }
+    activeBodies.push(params.body);
     if (
       params.resource === "/v2/state/active-contracts" &&
       JSON.stringify(params.body).includes(holdingV2)
@@ -129,6 +131,11 @@ test("listAmuletHoldings queries Holding V2 and skips locked rows", async () => 
     ["unlocked-v2"],
   );
   assert.equal(holdings[0]?.amountCc, 4);
+  assert.equal(activeBodies.length, 2);
+  for (const body of activeBodies) {
+    assert.equal("eventFormat" in (body as Record<string, unknown>), true);
+    assert.equal("filter" in (body as Record<string, unknown>), false);
+  }
 });
 
 test("listAmuletHoldings parses v2 holding-interface ACS fixture", async () => {
@@ -242,14 +249,20 @@ test("listAmuletHoldings skips non-Amulet instruments, allows expired locks, and
 test("listAmuletHoldings surfaces the wallet error when every ACS request fails", async () => {
   const ledgerApi = async (params: {
     resource: string;
+    body?: unknown;
   }): Promise<Record<string, unknown>> => {
     if (params.resource === "/v2/state/ledger-end") return { offset: 99 };
-    throw new Error("Ledger temporarily unavailable.");
+    const body = params.body as Record<string, unknown>;
+    throw new Error(
+      "eventFormat" in body
+        ? "Current-format ledger failure."
+        : "Unexpected active-contracts fields",
+    );
   };
 
   await assert.rejects(
     listAmuletHoldings(ledgerApi, "alice::1220"),
-    /Ledger temporarily unavailable/,
+    /Current-format ledger failure/,
   );
 });
 
