@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   quoteFromBytes,
+  tokenStandardCcFromBytes,
   trafficBytesFromCc,
   type TrafficRates,
 } from "@/lib/pricing";
@@ -214,7 +215,12 @@ export function useTrafficPurchase({
     rates && Number.isFinite(trafficBytes) && trafficBytes > 0
       ? quoteFromBytes(trafficBytes, rates)
       : null;
-  const chargedCc = priced?.cc ?? null;
+  const chargedCc =
+    priced && rates
+      ? resolvedPath === "token-standard"
+        ? tokenStandardCcFromBytes(priced.bytes, rates)
+        : priced.cc
+      : null;
 
   const effectiveBytes =
     priced && rates && chargedCc != null && resolvedPath === "token-standard"
@@ -380,6 +386,7 @@ export function useTrafficPurchase({
             memberId,
             synchronizerId: purchaseContext.synchronizerId,
             ccAmount: chargedCc ?? priced.cc,
+            trafficAmountBytes: priced.bytes,
             inputHoldingCids,
           }),
         });
@@ -389,6 +396,7 @@ export function useTrafficPurchase({
               receiverPartyId: string;
               transferFactory: TransferFactoryContext;
               choiceArguments: TransferFactoryChoiceArguments;
+              ccAmount: number;
             }
           | { error?: string };
         if (!tcResponse.ok || !("ok" in tcBody) || !tcBody.ok) {
@@ -398,17 +406,15 @@ export function useTrafficPurchase({
               : "Transfer context failed",
           );
         }
+        if (tcBody.ccAmount !== (chargedCc ?? priced.cc)) {
+          throw new Error(QUOTE_ROUND_CHANGED);
+        }
         tokenStandard = {
           receiverPartyId: tcBody.receiverPartyId,
           transferFactory: tcBody.transferFactory,
           choiceArguments: tcBody.choiceArguments,
         };
       }
-
-      const legacyTrafficBytes =
-        resolvedPath === "legacy"
-          ? priced.bytes
-          : trafficBytesFromCc(chargedCc ?? priced.cc, rates);
 
       const buildParams = async (
         path: PurchasePath,
@@ -421,8 +427,7 @@ export function useTrafficPurchase({
           tokenStandard: ts,
           providerPartyId: primaryAccount.partyId,
           memberId,
-          trafficAmountBytes:
-            path === "legacy" ? priced.bytes : legacyTrafficBytes,
+          trafficAmountBytes: priced.bytes,
           ccAmount: chargedCc ?? priced.cc,
         });
 

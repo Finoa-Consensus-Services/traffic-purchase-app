@@ -34,6 +34,7 @@ import { lighthouseTransactionUrl } from "@/lib/lighthouse";
 import { isLedgerUpdateId } from "@/lib/purchase/ledger-update-id";
 import { readBrowserBuyDraft, writeBrowserBuyDraft, type BuyDraft } from "@/lib/purchase/buy-draft";
 import { uiErrorName } from "@/lib/ui-error-name";
+import { useDappContext } from "@/components/DappProvider";
 
 type Step = "target" | "quote" | "review" | "processing" | "rejected" | "complete";
 type AmountMode = "bytes" | "usd" | "cc";
@@ -87,8 +88,12 @@ function isQuoteResponse(value: unknown): value is QuoteResponse {
   return "validUntil" in value && (value.validUntil === null || typeof value.validUntil === "string");
 }
 
-async function requestQuote(): Promise<QuoteResponse> {
-  const response = await fetch("/api/quote");
+async function requestQuote(senderPartyId?: string): Promise<QuoteResponse> {
+  const params = new URLSearchParams();
+  if (senderPartyId) params.set("senderPartyId", senderPartyId);
+  const response = await fetch(
+    params.size > 0 ? `/api/quote?${params.toString()}` : "/api/quote",
+  );
   const body: unknown = await response.json();
   if (!response.ok || !isQuoteResponse(body)) {
     const message =
@@ -147,6 +152,7 @@ function validatorName(memberId: string) {
 }
 
 export function BuyWizard() {
+  const { primaryAccount: walletPrimaryAccount } = useDappContext();
   const windowRef = useSmoothSize<HTMLDivElement>();
   const [restored] = useState<BuyDraft | null>(() => readBrowserBuyDraft());
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
@@ -181,7 +187,7 @@ export function BuyWizard() {
     let cancelled = false;
     async function load() {
       try {
-        const body = await requestQuote();
+        const body = await requestQuote(walletPrimaryAccount?.partyId);
         if (cancelled) return;
         const serverNow = Date.parse(body.quotedAt);
         if (Number.isFinite(serverNow)) setServerOffsetMs(serverNow - Date.now());
@@ -206,7 +212,7 @@ export function BuyWizard() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [walletPrimaryAccount?.partyId]);
 
   useEffect(() => {
     const id = window.setInterval(() => setClockTick((value) => value + 1), 1000);
@@ -329,7 +335,12 @@ export function BuyWizard() {
       }
     }
     if (submittable) setPriceError(null);
-    if (submittable && contractId && contractId !== (previous?.round?.contractId ?? null)) {
+    if (
+      submittable &&
+      (ccChanged ||
+        (contractId &&
+          contractId !== (previous?.round?.contractId ?? null)))
+    ) {
       setRoundBlocked(false);
       purchase.clearOutcome();
     }
@@ -344,7 +355,7 @@ export function BuyWizard() {
     setQuoteError(null);
     setQuoteRefreshError(null);
     try {
-      commitQuote(await requestQuote());
+      commitQuote(await requestQuote(walletPrimaryAccount?.partyId));
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "The network quote is unavailable.";
@@ -378,7 +389,7 @@ export function BuyWizard() {
     let timer = 0;
     const poll = async () => {
       try {
-        const fresh = await requestQuote();
+        const fresh = await requestQuote(walletPrimaryAccount?.partyId);
         if (cancelled) return;
         const current = quoteRef.current;
         if (!current || quoteIdentityOf(fresh) !== quoteIdentityOf(current)) {
@@ -404,7 +415,12 @@ export function BuyWizard() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [quoteIdentity, quoteState, roundBlocked]);
+  }, [
+    quoteIdentity,
+    quoteState,
+    roundBlocked,
+    walletPrimaryAccount?.partyId,
+  ]);
 
   const connected = purchase.connection?.isConnected === true;
   const partyId = purchase.primaryAccount?.partyId ?? "";
@@ -482,7 +498,7 @@ export function BuyWizard() {
     setCheckingPrice(true);
     setPriceError(null);
     try {
-      const fresh = await requestQuote();
+      const fresh = await requestQuote(walletPrimaryAccount?.partyId);
       const result = commitQuote(fresh);
       if (!result.submittable) {
         setPriceAssertion(null);

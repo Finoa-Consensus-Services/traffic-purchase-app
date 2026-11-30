@@ -6,14 +6,14 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 | Suite | Command | Runner | Files | Test Cases | Runs in CI |
 | --- | --- | --- | ---: | ---: | --- |
-| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 59 | 205 | Yes (every push / PR) |
+| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 60 | 209 | Yes (every push / PR) |
 | Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 35 | Yes (every push / PR) |
 
 ---
 
 ## 1. Unit Tests — Pricing, Rules & Formatting (`lib/*.test.ts`)
 
-### Pricing (`lib/pricing.test.ts` — 10 cases)
+### Pricing (`lib/pricing.test.ts` — 11 cases)
 | Test Case | Expected Result |
 | --- | --- |
 | 1 MB conversion with proposal formula | `1,000,000` bytes at `$60/MB` and `$0.10/CC` quotes `$60` USD and `600` CC with `belowMinimum: false`. |
@@ -23,6 +23,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | USD / CC round-trip inversion | `quoteFromUsd` and `quoteFromCc` invert back to the original byte count within `1e-6`. |
 | `$12` network minimum check | `minimumPurchaseUsd` returns `12`; `coversMinimumPurchaseUsd` returns `true` at `200,000` bytes (`$12`) and within the `$0.005` rounding tolerance (`199,920` bytes), and `false` below it (`199,900` / `199,285` bytes). |
 | `trafficBytesFromCc` floor rounding | Exact (`600 CC -> 1,000,000`) and fractional (`600.00005 CC -> 1,000,000`, `157.54 CC @ $0.076172 -> 200,002`) results always floor to whole bytes. |
+| Token Standard decimal rounding | Prices `200,000` bytes from the referenced external config and rounds CC up only at 10-decimal protocol precision so ledger floor-rounding still yields exactly `200,000` bytes. |
 | Invalid `creditedTrafficBytes` inputs | Throws `/positive/` for `<= 0` or `NaN` byte count or CC prices. |
 
 ### Scan Rules & Mining Rounds (`lib/rules.test.ts` — 13 cases)
@@ -76,7 +77,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 3. Unit Tests — Traffic Purchase Pipeline (`lib/purchase/*.test.ts` — 78 cases)
+## 3. Unit Tests — Traffic Purchase Pipeline (`lib/purchase/*.test.ts` — 81 cases)
 
 | File | Scenarios Covered | Expected Result |
 | --- | --- | --- |
@@ -85,10 +86,11 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | `build-traffic-purchase.test.ts` (3) | Dispatcher for `token-standard` (missing context throws, valid context emits `TransferFactory_Transfer`) and `legacy` (normalizes bare `memberId` to `PAR::` and emits `AmuletRules_BuyMemberTraffic`). | Routes cleanly to the requested path and enforces required Token Standard context. |
 | `buy-member-traffic.test.ts` (4) | Single `ExerciseCommand` (`AmuletRules_BuyMemberTraffic`), rejecting `0`/`-1`/`1.5`/`NaN` traffic amounts, decoding percent-encoded synchronizer IDs, `buildBuyMemberTrafficPrepareExecute` applying fee buffer (`100 CC -> 107 CC` input minimum) and verifying active inputs. | Produces valid legacy command with disclosed `AmuletRules` + `OpenMiningRound`, raw synchronizer IDs, and fee-buffered active UTXOs. |
 | `fetch-external-party-config.test.ts` (4) | Parsing external-party config fixture, falling back to open-round `amuletPrice` or returning `null` when absent, `parseOpenMiningRoundPricingSnapshot`, `fetchPricingSnapshot` fallback from external-party 404 to `AmuletRules`, and scan-proxy `GET` endpoint routing. | Selects external-party config when available, derives `validUntil` from `opensAt + tickDuration`, leaves `validUntil` null when the tick duration is non-positive, and switches to `GET` endpoints on scan-proxy. |
+| `external-party-transfer-pricing.test.ts` (2) | Reading `amuletPrice`, `trafficPrice`, and `minTrafficTopupAmount` from the disclosed `ExternalPartyConfigState`; rejecting an `OpenMiningRound` as a substitute. | Uses the exact pricing state referenced by the transfer command. |
 | `quote-validity.test.ts` (4) | `opensAt + tickDuration` validity, missing or malformed timing, ready/warning/blocked/expired boundaries, submission gate without a round contract, and countdown copy. | The CC quote expires one tick after its round opens, blocks submission for the final 10 seconds, and fails closed when timing is unusable. |
 | `buy-draft.test.ts` (3) | Saving and reloading the buy step, mapping an in-flight purchase back to Review, and ignoring broken JSON. | A browser refresh can reopen the same step, network, validator, and traffic amount. |
 | `fetch-scan-context.test.ts` (3) | Rejecting scan-proxy with `404 ScanError`, assembling disclosed contracts / `migrationId` / `dsoPartyId` (including `party_id` fallback), rejecting synchronizer mismatches and missing blobs/migration/DSO fields. | Guarantees disclosed contracts match the requested synchronizer before returning `PurchaseContext`. |
-| `fetch-transfer-factory.test.ts` (4) | Unconfigured registry (`404 ScanError`), V1 `404` falling back to V2 with `actors` payload and V2 `interfaceId`, a `401` ScanError aborting without a V2 retry (only `404` and `405` continue to the next path; this test asserts `401`, not `500`), network errors wrapped as `502 ScanError`, non-JSON rejection. | Handles V1/V2 registry negotiation accurately without hiding auth or server errors. |
+| `fetch-transfer-factory.test.ts` (5) | Unconfigured registry (`404 ScanError`), V1 `404` falling back to V2 with `actors` payload and V2 `interfaceId`, optional debug-field pricing extraction, a `401` ScanError aborting without a V2 retry (only `404` and `405` continue to the next path; this test asserts `401`, not `500`), network errors wrapped as `502 ScanError`, non-JSON rejection. | Handles V1/V2 registry negotiation accurately without hiding auth or server errors, and reads the command's exact pricing state when requested. |
 | `ledger-update-id.test.ts` (7) | Distinguishing submission UUIDs from `1220...` ledger update IDs, `needsLedgerUpdateLookup` for UUIDs/empty/nullish values, `completionUpdateId` matching `commandId` or `submissionId` (and ignoring non-`1220` IDs), `readLedgerEndOffset` (numeric/string/nested/missing), `resolveSubmittedUpdateId` short-circuiting real update IDs, retrying transient errors, and returning `null` when exhausted. | Avoids unnecessary ledger calls for real `1220...` IDs and reliably resolves submission UUIDs to Lighthouse-indexable ledger update IDs. |
 | `legacy-input-buffer.test.ts` (2) | Fee slack calculation (`100 -> 107`, `350 -> 357`, `1000 -> 1020`) and rejecting `<= 0` / non-finite inputs. | Adds `max(7, 2%)` CC fee slack for legacy inputs and throws on invalid amounts. |
 | `memo.test.ts` (5) | Keeping `:` unencoded in member and synchronizer IDs, decoding URL-copied synchronizer IDs, optional `forfeit-validator-reward-coupon`, escaping `&`/`=`/`%`, and `memoWithRawSynchronizerId`. | Produces exact `splice/memo:...` strings accepted by Splice without percent-encoding colons. |
@@ -120,7 +122,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | Route | Scenarios Covered | Expected Result |
 | --- | --- | --- |
 | `POST /api/lookup` (4) | Scan-proxy rejection (`404`), malformed JSON & missing `query`/`domainId` (`400`), direct `PAR::` traffic status lookup with `availableBytes` clamped at `0`, party lookup resolving up to `8` participants (`404` if empty), propagating `ScanError` status (`400`). | Validates inputs strictly, returns normalized member traffic summaries, and propagates upstream Scan status codes. |
-| `POST /api/purchase/transfer-context` (3) | Invalid JSON / missing required fields / `ccAmount <= 0` (`400`), normalizing bare `memberId` (`1220bare -> PAR::1220bare`), filtering non-string/empty `inputHoldingCids`, building unencoded memo and `choiceArguments`, and returning `502` on synchronizer mismatch. | Returns `{ ok: true, memo, migrationId, transferFactory, choiceArguments }` or appropriate `400`/`502` JSON errors. |
+| `POST /api/purchase/transfer-context` (3) | Invalid JSON / missing required fields / non-positive amount (`400`), normalizing bare `memberId` (`1220bare -> PAR::1220bare`), filtering non-string/empty `inputHoldingCids`, pricing the unchanged `trafficAmountBytes` from the disclosed external config, building unencoded memo and `choiceArguments`, and returning `502` on synchronizer mismatch. | Returns the transfer context and exact CC amount for the requested bytes, or an appropriate `400`/`502` JSON error. |
 | `GET /api/purchase-context` (2) | Propagating `404` on scan-proxy; returning local fixture context when `UI_FIXTURES=1` in non-production. | Blocks unsupported scan-proxy calls cleanly and serves local fixtures in dev. |
 | `GET /api/purchase/path-status` (1) | Forwarding `x-probe-sender` header and `synchronizerId` query parameter to `resolvePurchasePath`. | Returns `{ ok: true, path: "token-standard", tokenStandardAvailable: true }` using the supplied sender party. |
 | `POST /api/purchase/confirmation` (2) | Rejecting an incomplete transfer and returning the Loop Data update id for an exact match. | Never marks Processing complete from a loosely related transaction. |

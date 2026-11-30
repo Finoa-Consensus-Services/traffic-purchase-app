@@ -762,7 +762,7 @@ test("review blocks confirm when the refreshed quote fails", async ({ page }) =>
   await page.getByRole("checkbox", { name: "I agree to the Terms" }).check();
   await page.getByRole("checkbox", { name: "I may buy traffic in my jurisdiction." }).check();
 
-  await page.route("**/api/quote", async (route) => {
+  await page.route("**/api/quote*", async (route) => {
     await route.fulfill({
       status: 502,
       json: { ok: false, error: "Upstream Scan unavailable" },

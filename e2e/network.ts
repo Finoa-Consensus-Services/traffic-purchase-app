@@ -164,6 +164,7 @@ function tokenStandardTransferContext(body: {
   memberId?: string;
   synchronizerId?: string;
   ccAmount?: number;
+  trafficAmountBytes?: number;
   inputHoldingCids?: string[];
 }) {
   const memberId = body.memberId ?? MEMBER_ID;
@@ -175,6 +176,7 @@ function tokenStandardTransferContext(body: {
     memo,
     synchronizerId,
     migrationId: 0,
+    ccAmount: body.ccAmount ?? 0,
     transferFactory: {
       factoryId: "00factory-cid",
       transferKind: "self",
@@ -314,6 +316,7 @@ export async function mockPurchaseApis(
         memberId?: string;
         synchronizerId?: string;
         ccAmount?: number;
+        trafficAmountBytes?: number;
         inputHoldingCids?: string[];
       };
       await route.fulfill({ json: tokenStandardTransferContext(body) });

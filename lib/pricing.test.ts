@@ -8,6 +8,7 @@ import {
   quoteFromBytes,
   quoteFromCc,
   quoteFromUsd,
+  tokenStandardCcFromBytes,
   trafficBytesFromCc,
   DEFAULT_PURCHASE_MIN_BYTES,
 } from "./pricing";
@@ -75,6 +76,17 @@ test("trafficBytesFromCc rounds down whole bytes", () => {
     }),
     200_002,
   );
+});
+
+test("Token Standard CC rounding preserves the exact requested byte count", () => {
+  const externalConfigRates = {
+    extraTrafficPriceUsdPerMb: 60,
+    amuletPriceUsd: 0.0738,
+    minTopupBytes: 200_000,
+  };
+  const cc = tokenStandardCcFromBytes(200_000, externalConfigRates);
+  assert.equal(cc, 162.6016260163);
+  assert.equal(trafficBytesFromCc(cc, externalConfigRates), 200_000);
 });
 
 test("creditedTrafficBytes rejects non-positive or non-finite inputs", () => {

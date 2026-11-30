@@ -78,6 +78,19 @@ function mockPublicRegistry() {
                 },
               },
             },
+            {
+              templateId:
+                "pkg:Splice.ExternalPartyConfigState:ExternalPartyConfigState",
+              contractId: "cid-external-config",
+              createdEventBlob: "blob-external-config",
+              synchronizerId: "global-domain::1220",
+              debugPayload: {
+                amuletPrice: "0.0738",
+                trafficPrice: "60",
+                minTrafficTopupAmount: "200000",
+                targetArchiveAfter: "2026-12-01T10:00:00Z",
+              },
+            },
           ],
         },
       }),
@@ -110,6 +123,7 @@ test("POST /api/purchase/transfer-context normalizes memberId, filters holding c
       memberId: "1220bare",
       synchronizerId: "global-domain::1220",
       ccAmount: "157.89",
+      trafficAmountBytes: 200_000,
       inputHoldingCids: ["cid-1", "", 42, "cid-2"],
     }),
   );
@@ -127,7 +141,7 @@ test("POST /api/purchase/transfer-context normalizes memberId, filters holding c
     "splice/memo:member-id=PAR::1220bare&synchronizer-id=global-domain::1220&migration-id=5&forfeit-validator-reward-coupon=true",
   );
   assert.deepEqual(body.choiceArguments.transfer.inputHoldingCids, ["cid-1", "cid-2"]);
-  assert.equal(body.choiceArguments.transfer.amount, "157.89");
+  assert.equal(body.choiceArguments.transfer.amount, "162.6016260163");
 });
 
 test("POST /api/purchase/transfer-context returns 502 on synchronizer mismatch", async () => {
@@ -139,6 +153,7 @@ test("POST /api/purchase/transfer-context returns 502 on synchronizer mismatch",
       memberId: "PAR::m",
       synchronizerId: "global-domain::wrong",
       ccAmount: 100,
+      trafficAmountBytes: 200_000,
     }),
   );
   assert.equal(res.status, 502);

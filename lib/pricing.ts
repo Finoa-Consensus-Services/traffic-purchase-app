@@ -39,6 +39,7 @@ export type TrafficQuote = {
 };
 
 const BYTES_PER_MB = 1_000_000;
+const TOKEN_STANDARD_CC_DECIMALS = 10;
 
 export function quoteFromBytes(bytes: number, rates: TrafficRates): TrafficQuote {
   const usd = (bytes / BYTES_PER_MB) * rates.extraTrafficPriceUsdPerMb;
@@ -49,6 +50,19 @@ export function quoteFromBytes(bytes: number, rates: TrafficRates): TrafficQuote
     cc,
     belowMinimum: bytes < purchaseMinBytes(rates.minTopupBytes),
   };
+}
+
+/**
+ * Smallest 10-decimal CC amount whose traffic conversion rounds down to at
+ * least the requested whole-byte amount.
+ */
+export function tokenStandardCcFromBytes(
+  bytes: number,
+  rates: TrafficRates,
+): number {
+  const raw = quoteFromBytes(bytes, rates).cc;
+  const scale = 10 ** TOKEN_STANDARD_CC_DECIMALS;
+  return Math.ceil(raw * scale) / scale;
 }
 
 export function quoteFromUsd(usd: number, rates: TrafficRates): TrafficQuote {
