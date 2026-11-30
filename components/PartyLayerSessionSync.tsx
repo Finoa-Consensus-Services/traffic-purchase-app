@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useAccount, usePartyLayer } from "@partylayer/react";
 import { toWalletId } from "@partylayer/core";
 import { useDappContext } from "@/components/DappProvider";
+import { usePartyLayerClientReset } from "@/components/PartyLayerShell";
 import { clearLoopPartyLayerSession } from "@/lib/dapp/loop-cip103-adapter";
 import {
   commandIdFromPartyLayerStatus,
@@ -15,6 +16,7 @@ import { reportWalletFailure } from "@/lib/dapp/wallet-interaction";
 export function PartyLayerSessionSync() {
   const client = usePartyLayer();
   const { isConnected } = useAccount();
+  const resetPartyLayerClient = usePartyLayerClientReset();
   const {
     adoptPartyLayerProvider,
     releasePartyLayerProvider,
@@ -24,9 +26,23 @@ export function PartyLayerSessionSync() {
   } = useDappContext();
 
   useEffect(() => {
-    registerPartyLayerDisconnect(() => client.disconnect());
+    registerPartyLayerDisconnect(async () => {
+      try {
+        await client.disconnect();
+      } finally {
+        resetPartyLayerClient();
+      }
+    });
     return () => registerPartyLayerDisconnect(null);
-  }, [client, registerPartyLayerDisconnect]);
+  }, [client, registerPartyLayerDisconnect, resetPartyLayerClient]);
+
+  useEffect(
+    () =>
+      client.on("session:disconnected", () => {
+        resetPartyLayerClient();
+      }),
+    [client, resetPartyLayerClient],
+  );
 
   useEffect(
     () =>
@@ -52,8 +68,11 @@ export function PartyLayerSessionSync() {
           ),
           event.error,
         );
+        if (walletId === "vala" && !isConnected) {
+          resetPartyLayerClient();
+        }
       }),
-    [client, isConnected],
+    [client, isConnected, resetPartyLayerClient],
   );
 
   useEffect(() => {

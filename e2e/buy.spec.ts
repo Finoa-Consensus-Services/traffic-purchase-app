@@ -172,6 +172,12 @@ test("switching wallets disconnects the current session before PartyLayer reconn
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   await quoteOneMegabyte(page);
   await connectWallet(page);
+  await page.evaluate(() => {
+    localStorage.setItem(
+      "vala-dapp-sdk:https://dev.vala-wallet.cc",
+      JSON.stringify({ token: "stale-vala-token" }),
+    );
+  });
 
   const connectedDialog = await openConnectedWalletDialog(page);
   await connectedDialog.getByRole("button", { name: "Switch wallet" }).click();
@@ -184,6 +190,13 @@ test("switching wallets disconnects the current session before PartyLayer reconn
   expect(rpcBeforeReconnect.lastIndexOf("disconnect")).toBeGreaterThan(
     rpcBeforeReconnect.indexOf("connect"),
   );
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        localStorage.getItem("vala-dapp-sdk:https://dev.vala-wallet.cc"),
+      ),
+    )
+    .toBeNull();
 
   const switchDialog = page.getByRole("dialog", { name: "Connect wallet", exact: true });
   const reconnect = switchDialog.getByRole("button", { name: "Connect Wallet", exact: true });

@@ -1,10 +1,26 @@
 "use client";
 
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { PartyLayerLocaleProvider, PartyLayerProvider, ThemeProvider } from "@partylayer/react";
 import { createPartyLayer, type PartyLayerClient } from "@partylayer/sdk";
 import { buildPartyLayerAdditionalAdapters } from "@/lib/dapp/party-layer-adapters";
 import { includeAnnouncedWallets } from "@/lib/dapp/party-layer-provider";
+import { clearValaDevnetSession } from "@/lib/dapp/vala-session";
+
+const PartyLayerResetContext = createContext<() => void>(() => {});
+
+export function usePartyLayerClientReset(): () => void {
+  return useContext(PartyLayerResetContext);
+}
 
 export function PartyLayerShell({
   children,
@@ -13,6 +29,17 @@ export function PartyLayerShell({
   children: ReactNode;
   walletConnectProjectId?: string;
 }) {
+  const [clientGeneration, setClientGeneration] = useState(0);
+  const resetScheduledRef = useRef(false);
+  const resetClient = useCallback(() => {
+    clearValaDevnetSession();
+    if (resetScheduledRef.current) return;
+    resetScheduledRef.current = true;
+    queueMicrotask(() => {
+      resetScheduledRef.current = false;
+      setClientGeneration((generation) => generation + 1);
+    });
+  }, []);
   const client = useMemo(() => {
     const created = createPartyLayer({
       deferInitialization: true,
@@ -26,7 +53,7 @@ export function PartyLayerShell({
       walletConnect: walletConnectProjectId ? { projectId: walletConnectProjectId } : undefined,
     });
     return includeAnnouncedWallets(created);
-  }, [walletConnectProjectId]);
+  }, [clientGeneration, walletConnectProjectId]);
   const mountedClientRef = useRef<PartyLayerClient | null>(null);
 
   useEffect(() => {
@@ -44,7 +71,9 @@ export function PartyLayerShell({
     <PartyLayerLocaleProvider>
       <ThemeProvider theme="light">
         <PartyLayerProvider client={client} network="devnet">
-          {children}
+          <PartyLayerResetContext.Provider value={resetClient}>
+            {children}
+          </PartyLayerResetContext.Provider>
         </PartyLayerProvider>
       </ThemeProvider>
     </PartyLayerLocaleProvider>
