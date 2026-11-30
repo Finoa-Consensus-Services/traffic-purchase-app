@@ -1,7 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import { formatCc, formatGroupedAmount, formatUsd, parseAmount } from "@/lib/amount-format";
 import {
   coversMinimumPurchaseUsd,
@@ -38,6 +45,7 @@ import { useDappContext } from "@/components/DappProvider";
 
 type Step = "target" | "quote" | "review" | "processing" | "rejected" | "complete";
 type AmountMode = "bytes" | "usd" | "cc";
+type RailStep = "target" | "quote" | "review" | "complete";
 
 type QuoteResponse = {
   ok: true;
@@ -115,8 +123,13 @@ function quoteIdentityOf(body: QuoteResponse) {
   ].join(":");
 }
 
-const RAIL = ["target", "quote", "review", "complete"] as const;
+const RAIL: readonly RailStep[] = ["target", "quote", "review", "complete"];
 const RAIL_LABEL = { target: "Validator", quote: "Amount", review: "Review", complete: "Done" };
+
+function railStepFor(step: Step): RailStep {
+  if (step === "processing" || step === "rejected") return "review";
+  return step;
+}
 
 const primaryButton =
   "inline-flex h-12 w-full items-center justify-center rounded-full bg-accent px-5 text-sm font-bold tracking-tight text-white hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink";
@@ -166,6 +179,9 @@ export function BuyWizard() {
   const [lookingUp, setLookingUp] = useState(false);
   const [proxy, setProxy] = useState(false);
   const [step, setStep] = useState<Step>(restored?.step ?? "target");
+  const [furthestRailIndex, setFurthestRailIndex] = useState(() =>
+    RAIL.indexOf(railStepFor(restored?.step ?? "target")),
+  );
   const [mode, setMode] = useState<AmountMode>(restored?.mode ?? "bytes");
   const [rawAmount, setRawAmount] = useState(restored?.rawAmount ?? "");
   const [requestedBytes, setRequestedBytes] = useState<number | null>(restored?.requestedBytes ?? null);
@@ -234,6 +250,7 @@ export function BuyWizard() {
 
   async function onLookup() {
     setLookingUp(true);
+    setFurthestRailIndex(0);
     setLookupError(null);
     setLookupMessage("");
     setMembers([]);
@@ -426,8 +443,11 @@ export function BuyWizard() {
   const partyId = purchase.primaryAccount?.partyId ?? "";
   const selected = members.find((member) => member.memberId === selectedMemberId) ?? null;
   const networks = quote?.domainIds.length ? quote.domainIds : domainId ? [domainId] : [];
-  const railStep: (typeof RAIL)[number] =
-    step === "processing" || step === "rejected" ? "review" : step === "complete" ? "complete" : step;
+  const railStep = railStepFor(step);
+  useEffect(() => {
+    const index = RAIL.indexOf(railStep);
+    setFurthestRailIndex((current) => Math.max(current, index));
+  }, [railStep]);
   const shortfall =
     purchase.insufficientBalance &&
     purchase.requiredCc !== null &&
@@ -447,6 +467,7 @@ export function BuyWizard() {
     setAgreed(false);
     setJurisdictionConfirmed(false);
     setStep("target");
+    setFurthestRailIndex(0);
     purchase.clearOutcome();
   }
 
@@ -491,6 +512,51 @@ export function BuyWizard() {
   const quoteReady = Boolean(
     amountQuote && !amountQuote.belowMinimum && shortfall <= 0 && submissionOpen,
   );
+
+  const canNavigateToRailStep = (item: RailStep) => {
+    if (step === "processing" || purchase.busy) return false;
+    if (step === "complete") return item === "complete";
+    const index = RAIL.indexOf(item);
+    if (index > furthestRailIndex || item === "complete") return false;
+    if (item === "quote") return Boolean(selected && quote);
+    if (item === "review") {
+      return Boolean(selected && quote && amountQuote && connected);
+    }
+    return true;
+  };
+
+  const navigateToRailStep = (item: RailStep) => {
+    if (!canNavigateToRailStep(item)) return;
+    if (step === "rejected") purchase.clearOutcome();
+    setStep(item);
+  };
+
+  const handleRailKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    item: RailStep,
+  ) => {
+    const backwards = event.key === "ArrowLeft" || event.key === "ArrowUp";
+    const forwards = event.key === "ArrowRight" || event.key === "ArrowDown";
+    if (!backwards && !forwards && event.key !== "Home" && event.key !== "End") {
+      return;
+    }
+    event.preventDefault();
+    const enabled = RAIL.filter(canNavigateToRailStep);
+    if (enabled.length === 0) return;
+    const current = enabled.indexOf(item);
+    const next =
+      event.key === "Home"
+        ? enabled[0]
+        : event.key === "End"
+          ? enabled[enabled.length - 1]
+          : enabled[
+              (current + (backwards ? -1 : 1) + enabled.length) %
+                enabled.length
+            ];
+    if (!next) return;
+    navigateToRailStep(next);
+    document.getElementById(`purchase-tab-${next}`)?.focus();
+  };
 
   const assertPurchasePrice = async (): Promise<boolean> => {
     const bytes = requestedBytesRef.current;
@@ -565,8 +631,13 @@ export function BuyWizard() {
         Skip to content
       </a>
       <header className="sticky top-[calc(var(--banner-h,0px)+1rem)] z-30 mx-auto flex w-full max-w-2xl items-center justify-between gap-3 rounded-full border border-white/80 bg-white/80 py-3 pr-3 pl-5 bar-shadow backdrop-blur-md">
-        <Link href="/" className="shrink-0 font-bold tracking-tight text-primary no-underline">
-          Validator Traffic
+        <Link
+          href="/"
+          aria-label="Back to home"
+          className="inline-flex h-12 shrink-0 items-center gap-2 rounded-full font-bold tracking-tight text-primary no-underline hover:text-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+          <span aria-hidden="true">←</span>
+          <span>Home</span>
         </Link>
         <div className="flex min-w-0 items-center gap-2">
           {connected && purchase.totalCc !== null ? (
@@ -574,14 +645,30 @@ export function BuyWizard() {
           ) : null}
           <button
             type="button"
-            className={`inline-flex h-12 min-w-0 max-w-full shrink items-center overflow-hidden rounded-full px-4 text-sm font-bold tracking-tight ${connected ? "bg-primary text-white" : "border border-line bg-surface text-primary"}`}
-            aria-label={connected && partyId ? partyId : "Connect wallet"}
-            title={connected && partyId ? partyId : undefined}
+            className={`inline-flex h-12 min-w-0 max-w-full shrink items-center gap-2 overflow-hidden rounded-full px-4 text-sm font-bold tracking-tight ${connected ? "bg-primary text-white hover:bg-primary/90" : "border border-line bg-surface text-primary"}`}
+            aria-label={
+              connected && partyId
+                ? `Switch wallet. Connected as ${partyId}`
+                : "Connect wallet"
+            }
+            title={
+              connected && partyId
+                ? `Switch wallet — ${partyId}`
+                : undefined
+            }
             onClick={() => setWalletOpen(true)}
           >
-            <span className="truncate">
-              {connected && partyId ? shortParty(partyId) : "Connect wallet"}
-            </span>
+            {connected && partyId ? (
+              <span className="grid min-w-0 text-left leading-tight">
+                <span>Switch wallet</span>
+                <span className="truncate text-[0.68rem] font-medium text-white/75">
+                  {shortParty(partyId)}
+                </span>
+              </span>
+            ) : (
+              <span className="truncate">Connect wallet</span>
+            )}
+            <span aria-hidden="true" className="shrink-0 text-xs">⌄</span>
           </button>
         </div>
       </header>
@@ -590,27 +677,49 @@ export function BuyWizard() {
         <ol
           className="mb-4 flex items-center justify-between gap-2 px-1 min-[1100px]:absolute min-[1100px]:top-2 min-[1100px]:right-[calc(100%+1.5rem)] min-[1100px]:mb-0 min-[1100px]:w-max min-[1100px]:flex-col min-[1100px]:items-start min-[1100px]:px-0"
           aria-label="Purchase progress"
+          role="tablist"
         >
           {RAIL.map((item) => {
             const current = RAIL.indexOf(railStep);
             const index = RAIL.indexOf(item);
             const state = index < current ? "done" : index === current ? "current" : "upcoming";
+            const enabled = canNavigateToRailStep(item);
             return (
               <li
                 key={item}
-                aria-current={state === "current" ? "step" : undefined}
-                className={`flex h-12 shrink-0 items-center gap-2 text-sm font-bold ${state === "done" ? "text-accent-strong" : state === "current" ? "text-primary" : "text-ink-muted"}`}
+                role="presentation"
+                className="shrink-0"
               >
-                <span
-                  className={`size-[0.7rem] rounded-full ${state === "done" ? "bg-[#3b82f6]" : state === "current" ? "bg-primary shadow-[0_0_0_4px_rgb(59_130_246/0.28)]" : "bg-track"}`}
-                />
-                {RAIL_LABEL[item]}
+                <button
+                  type="button"
+                  role="tab"
+                  id={`purchase-tab-${item}`}
+                  aria-controls="purchase-step-panel"
+                  aria-label={`Go to ${RAIL_LABEL[item]} step`}
+                  aria-selected={state === "current"}
+                  disabled={!enabled}
+                  tabIndex={state === "current" ? 0 : -1}
+                  className={`flex h-12 items-center gap-2 rounded-full text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default ${state === "done" ? "text-accent-strong" : state === "current" ? "text-primary" : "text-ink-muted"} ${enabled && state !== "current" ? "hover:text-primary" : ""}`}
+                  onClick={() => navigateToRailStep(item)}
+                  onKeyDown={(event) => handleRailKeyDown(event, item)}
+                >
+                  <span
+                    className={`size-[0.7rem] rounded-full ${state === "done" ? "bg-[#3b82f6]" : state === "current" ? "bg-primary shadow-[0_0_0_4px_rgb(59_130_246/0.28)]" : "bg-track"}`}
+                  />
+                  {RAIL_LABEL[item]}
+                </button>
               </li>
             );
           })}
         </ol>
 
-        <div ref={windowRef} className="rounded-xl border border-white/70 bg-surface p-6 panel-shadow">
+        <div
+          ref={windowRef}
+          id="purchase-step-panel"
+          role="tabpanel"
+          aria-labelledby={`purchase-tab-${railStep}`}
+          className="rounded-xl border border-white/70 bg-surface p-6 panel-shadow"
+        >
           {step !== "target" && !quote && !quoteError ? (
             <p className="text-sm text-ink-muted">Reading the network quote…</p>
           ) : null}
@@ -688,6 +797,7 @@ export function BuyWizard() {
                       checked={member.memberId === selectedMemberId}
                       onChange={() => {
                         setSelectedMemberId(member.memberId);
+                        setFurthestRailIndex(0);
                         setAgreed(false);
                         setJurisdictionConfirmed(false);
                       }}
@@ -1208,6 +1318,7 @@ export function BuyWizard() {
                   purchase.clearOutcome();
                   setAgreed(false);
                   setJurisdictionConfirmed(false);
+                  setFurthestRailIndex(0);
                   setStep("target");
                 }}
               >

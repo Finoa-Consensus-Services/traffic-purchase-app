@@ -136,6 +136,36 @@ test("approved purchase credits traffic", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Validator" })).toBeVisible();
 });
 
+test("header actions and progress rail make navigation explicit and safe", async ({
+  page,
+}) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
+
+  await expect(page.locator("header").getByRole("link", { name: "Back to home" })).toHaveAttribute(
+    "href",
+    "/",
+  );
+  const progress = page.getByRole("tablist", { name: "Purchase progress" });
+  await expect(progress.getByRole("tab", { name: "Go to Validator step" })).toBeEnabled();
+  await expect(progress.getByRole("tab", { name: "Go to Amount step" })).toBeDisabled();
+  await expect(progress.getByRole("tab", { name: "Go to Review step" })).toBeDisabled();
+  await expect(progress.getByRole("tab", { name: "Go to Done step" })).toBeDisabled();
+
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await expect(
+    page.locator("header").getByRole("button", { name: /Switch wallet.*alice::1220/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
+
+  await progress.getByRole("tab", { name: "Go to Validator step" }).click();
+  await expect(page.getByRole("heading", { name: "Validator" })).toBeVisible();
+  await expect(progress.getByRole("tab", { name: "Go to Review step" })).toBeEnabled();
+  await progress.getByRole("tab", { name: "Go to Review step" }).click();
+  await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
+});
+
 test("rejected signature returns to a declined screen", async ({ page }) => {
   await openBuy(page, [memberFixture(MEMBER_ID)], {
     decision: "reject",
@@ -146,7 +176,9 @@ test("rejected signature returns to a declined screen", async ({ page }) => {
   await confirmLegacyPurchase(page);
   await expect(page.getByRole("heading", { name: "Not approved" })).toBeVisible();
   await expect(main(page).getByText("Transaction failed")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Switch wallet" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Switch wallet", exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Disconnect" })).toBeVisible();
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
