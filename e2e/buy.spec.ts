@@ -136,8 +136,11 @@ test("rejected signature returns to a declined screen", async ({ page }) => {
   await confirmLegacyPurchase(page);
   await expect(page.getByRole("heading", { name: "Not approved" })).toBeVisible();
   await expect(main(page).getByText("Transaction failed")).toBeVisible();
-  await page.getByRole("button", { name: "Back to review" }).click();
+  await expect(page.getByRole("button", { name: "Switch wallet" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Disconnect" })).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
+  await expect(main(page).getByText("1,000,000 bytes")).toBeVisible();
 });
 
 test("PartyLayer connect buys traffic and keeps the current wallet list collapsed", async ({ page }) => {
@@ -165,6 +168,74 @@ test("a declined wallet request stays on the declined screen", async ({ page }) 
   await expect(main(page).getByText("You declined the request in your wallet.")).toBeVisible();
 });
 
+test("balance failure can be retried without losing the purchase", async ({ page }) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)], {
+    decision: "approve",
+    balanceCc: 10_000,
+    ledgerError: true,
+  });
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await expect(main(page).getByText("Ledger temporarily unavailable.")).toBeVisible();
+
+  await page.evaluate(() => {
+    const wallet = (
+      window as Window & {
+        __playwrightWallet?: { ledgerError?: boolean };
+      }
+    ).__playwrightWallet;
+    if (wallet) wallet.ledgerError = false;
+  });
+  await page.getByRole("button", { name: "Retry balance" }).click();
+
+  await expect(page.locator("header").getByText("10,000.00 CC")).toBeVisible();
+  await expect(page.getByLabel("Traffic in bytes")).toHaveValue("1,000,000");
+  await expect(page.getByRole("button", { name: "Review" })).toBeEnabled();
+});
+
+test("purchase context and path failures expose retry controls", async ({ page }) => {
+  const apis: PurchaseApiOptions = {
+    purchaseContextError: { status: 503, error: "Purchase context offline" },
+    pathStatusError: { status: 503, error: "Purchase path offline" },
+  };
+  await openBuy(page, [memberFixture(MEMBER_ID)], approvedWallet, apis);
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await page.getByRole("button", { name: "Review" }).click();
+  await expect(main(page).getByText("Purchase context offline")).toBeVisible();
+  await expect(main(page).getByText("Purchase path offline")).toBeVisible();
+
+  delete apis.purchaseContextError;
+  delete apis.pathStatusError;
+  await page.getByRole("button", { name: "Retry purchase context" }).click();
+  await page.getByRole("button", { name: "Retry purchase path" }).click();
+
+  await expect(main(page).getByText("Purchase context offline")).toHaveCount(0);
+  await expect(main(page).getByText("Purchase path offline")).toHaveCount(0);
+  await expect(main(page).getByText("1,000,000 bytes")).toBeVisible();
+});
+
+test("transfer context failure returns to review and succeeds on retry", async ({ page }) => {
+  const apis: PurchaseApiOptions = {
+    path: "token-standard",
+    transferContextError: { status: 503, error: "Transfer context offline" },
+  };
+  await openBuy(page, [memberFixture(MEMBER_ID)], approvedWallet, apis);
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByRole("checkbox", { name: "I agree to the Terms" }).check();
+  await page.getByRole("checkbox", { name: "I may buy traffic in my jurisdiction." }).check();
+  await page.getByRole("button", { name: "Confirm in wallet" }).click();
+  await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
+  await expect(main(page).getByText("Transfer context offline")).toBeVisible();
+
+  delete apis.transferContextError;
+  await page.getByRole("button", { name: "Retry purchase" }).click();
+
+  await expect(page.getByRole("heading", { name: "Traffic credited" })).toBeVisible();
+});
+
 test("an unsupported wallet method stays on the declined screen", async ({ page }) => {
   await openBuy(page, [memberFixture(MEMBER_ID)], {
     decision: "unsupported",
@@ -175,6 +246,44 @@ test("an unsupported wallet method stays on the declined screen", async ({ page 
   await confirmLegacyPurchase(page);
   await expect(page.getByRole("heading", { name: "Not approved" })).toBeVisible();
   await expect(main(page).getByText("This wallet does not support that operation.")).toBeVisible();
+});
+
+test("unknown submission reconciles before allowing another purchase", async ({ page }) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)], {
+    decision: "unknown-error",
+    balanceCc: 10_000,
+    completionFound: false,
+  });
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await confirmLegacyPurchase(page);
+
+  await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
+  await expect(main(page).getByText(/Submission status is unknown/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check status" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+
+  await page.evaluate(() => {
+    const wallet = (
+      window as Window & {
+        __playwrightWallet?: { completionFound?: boolean };
+      }
+    ).__playwrightWallet;
+    if (wallet) wallet.completionFound = true;
+  });
+  await page.getByRole("button", { name: "Check status" }).click();
+
+  await expect(page.getByRole("heading", { name: "Traffic credited" })).toBeVisible();
+  const prepareCalls = await page.evaluate(
+    () =>
+      (
+        window as Window & {
+          __playwrightRpc?: string[];
+        }
+      ).__playwrightRpc?.filter((method) => method.startsWith("prepareExecute"))
+        .length ?? 0,
+  );
+  expect(prepareCalls).toBe(1);
 });
 
 test("disconnect clears the connected party", async ({ page }) => {

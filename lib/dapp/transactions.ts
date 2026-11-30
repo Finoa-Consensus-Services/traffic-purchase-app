@@ -19,7 +19,16 @@ import { errorCodes } from "@canton-network/core-rpc-errors";
 
 export type SubmitResult =
   | { ok: true; commandId: string; updateId?: string }
-  | { ok: false; commandId: string; message: string; code?: number; timedOut?: boolean };
+  | {
+      ok: false;
+      commandId: string;
+      message: string;
+      code?: number;
+      timedOut: boolean;
+      kind: "rejected" | "unsupported" | "disconnected" | "retryable" | "unknown";
+      safeToRetry: boolean;
+      submitted: boolean;
+    };
 
 export type SubmitProvider = TxListener<TxChangedEvent> & {
   request(args: { method: "prepareExecute"; params: PrepareExecuteParams }): Promise<unknown>;
@@ -68,17 +77,55 @@ function txResult(tx: TxChangedEvent, commandId: string): SubmitResult {
     return { ok: true, commandId: reportedCommandId, updateId };
   }
   dappWarn("purchase", "txChanged failed", { commandId, status: tx.status });
-  return { ok: false, commandId, message: messageForTxFailure("Transaction failed") };
+  return {
+    ok: false,
+    commandId,
+    message: messageForTxFailure("Transaction failed"),
+    timedOut: false,
+    kind: "rejected",
+    safeToRetry: true,
+    submitted: true,
+  };
 }
 
-function failure(commandId: string, error: unknown): Extract<SubmitResult, { ok: false }> {
+function failure(
+  commandId: string,
+  error: unknown,
+  submitted = false,
+): Extract<SubmitResult, { ok: false }> {
   const timedOut = error instanceof Error && error.message === TIMEOUT_MESSAGE;
   const message = timedOut ? error.message : messageForProviderError(error);
   const rpcCode = rpcCodeFromProviderError(error);
   const code = isUnsupportedWalletOperation(error)
     ? errorCodes.provider.unsupportedMethod
     : rpcCode ?? undefined;
-  return { ok: false, commandId, message, code, timedOut };
+  const rejected =
+    code === errorCodes.provider.userRejectedRequest ||
+    code === errorCodes.rpc.transactionRejected;
+  const unsupported = code === errorCodes.provider.unsupportedMethod;
+  const disconnected =
+    code === errorCodes.provider.disconnected ||
+    code === errorCodes.provider.chainDisconnected ||
+    code === errorCodes.provider.unauthorized;
+  const kind = rejected
+    ? "rejected"
+    : unsupported
+      ? "unsupported"
+      : timedOut || submitted
+        ? "unknown"
+        : disconnected
+          ? "disconnected"
+          : "retryable";
+  return {
+    ok: false,
+    commandId,
+    message,
+    code,
+    timedOut,
+    kind,
+    safeToRetry: kind !== "unknown",
+    submitted: submitted && !rejected && !unsupported,
+  };
 }
 
 export type PrepareExecuteAttemptResult = SubmitResult & {
@@ -166,7 +213,7 @@ async function finishPartyLayerSubmit(
   }
   if (outcome.kind === "event-error") {
     pendingSubmit.then(() => {}, () => {});
-    return failure(commandId, outcome.error);
+    return failure(commandId, outcome.error, true);
   }
   if (outcome.kind === "partylayer") {
     finishWatch();
@@ -191,7 +238,7 @@ async function finishPartyLayerSubmit(
   });
   if (!pendingEvent && !pendingConfirmation) {
     finishWatch();
-    return failure(commandId, outcome.error);
+    return failure(commandId, outcome.error, true);
   }
   const later = await Promise.race([
     ...(pendingEvent ? [pendingEvent] : []),
@@ -201,7 +248,7 @@ async function finishPartyLayerSubmit(
   pendingSubmit.then(() => {}, () => {});
   if (later.kind === "confirmation") return { ok: true, commandId, updateId: later.updateId };
   if (later.kind === "event") return txResult(later.tx, commandId);
-  return failure(commandId, later.error);
+  return failure(commandId, later.error, true);
 }
 
 export async function submitPrepareExecute(
@@ -276,7 +323,7 @@ export async function submitPrepareExecute(
         return txResult(outcome.tx, commandId);
       }
       if (outcome.kind === "event-error") {
-        return failure(commandId, outcome.error);
+        return failure(commandId, outcome.error, true);
       }
       if (outcome.kind === "rpc" && outcome.waited?.tx) {
         const tx = outcome.waited.tx;
@@ -298,6 +345,10 @@ export async function submitPrepareExecute(
             ok: false,
             commandId,
             message: messageForTxFailure("Transaction failed"),
+            timedOut: false,
+            kind: "rejected",
+            safeToRetry: true,
+            submitted: true,
           };
         }
         watched?.promise.catch(() => {});
@@ -313,6 +364,9 @@ export async function submitPrepareExecute(
           code === errorCodes.rpc.transactionRejected
         ) {
           return failure(commandId, outcome.error);
+        }
+        if (!isUnsupportedWalletOperation(outcome.error)) {
+          return failure(commandId, outcome.error, true);
         }
       }
       dappLog("purchase", "prepareExecuteAndWait unavailable; using txChanged");
@@ -347,7 +401,13 @@ export async function submitPrepareExecute(
     if (requestOutcome.kind === "request-error") {
       watched.promise.catch(() => {});
       watched.cancel();
-      throw requestOutcome.error;
+      return failure(
+        commandId,
+        requestOutcome.error,
+        !isUnsupportedWalletOperation(requestOutcome.error) &&
+          rpcCodeFromProviderError(requestOutcome.error) !==
+            errorCodes.provider.userRejectedRequest,
+      );
     }
 
     const finalOutcome = pendingConfirmation

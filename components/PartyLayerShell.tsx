@@ -5,6 +5,7 @@ import { PartyLayerLocaleProvider, PartyLayerProvider, ThemeProvider } from "@pa
 import { createPartyLayer, type PartyLayerClient } from "@partylayer/sdk";
 import { LoopCip103Adapter } from "@/lib/dapp/loop-cip103-adapter";
 import { includeAnnouncedWallets } from "@/lib/dapp/party-layer-provider";
+import { guardedValaAdapterFactory } from "@/lib/dapp/vala-cip103-adapter";
 
 export function PartyLayerShell({
   children,
@@ -18,7 +19,7 @@ export function PartyLayerShell({
       deferInitialization: true,
       network: "devnet",
       channel: "beta",
-      additionalAdapters: [new LoopCip103Adapter()],
+      additionalAdapters: [new LoopCip103Adapter(), guardedValaAdapterFactory],
       app: {
         name: "Traffic purchase",
         origin: typeof window !== "undefined" ? window.location.origin : undefined,

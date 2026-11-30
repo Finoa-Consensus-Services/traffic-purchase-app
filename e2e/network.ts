@@ -131,6 +131,8 @@ export type PurchaseApiOptions = {
   quote?: Record<string, unknown> | (() => Record<string, unknown> | undefined);
   openRoundContractId?: string | (() => string);
   lookupError?: { status: number; error: string };
+  purchaseContextError?: { status: number; error: string };
+  pathStatusError?: { status: number; error: string };
   transferContextError?: { status: number; error: string };
   confirmationUpdateId?: string;
 };
@@ -237,6 +239,13 @@ export async function mockPurchaseApis(
       return;
     }
     if (path === "/api/purchase-context") {
+      if (options.purchaseContextError) {
+        await route.fulfill({
+          status: options.purchaseContextError.status,
+          json: { ok: false, error: options.purchaseContextError.error },
+        });
+        return;
+      }
       const requestedSync = url.searchParams.get("synchronizerId") || DOMAIN_ID;
       const openRoundContractId =
         typeof options.openRoundContractId === "function"
@@ -263,6 +272,13 @@ export async function mockPurchaseApis(
       return;
     }
     if (path === "/api/purchase/path-status") {
+      if (options.pathStatusError) {
+        await route.fulfill({
+          status: options.pathStatusError.status,
+          json: { ok: false, error: options.pathStatusError.error },
+        });
+        return;
+      }
       await route.fulfill({
         json: purchasePath === "token-standard" ? tokenStandardPathBody : legacyPathBody,
       });

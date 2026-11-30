@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   quoteFromBytes,
   trafficBytesFromCc,
@@ -81,7 +81,17 @@ export function useTrafficPurchase({
   onQuoteStale,
   onPurchased,
 }: Options) {
-  const { connection, primaryAccount, status, ledgerApi, purchaseSession, previewCc } = useDappContext();
+  const {
+    connection,
+    primaryAccount,
+    status,
+    ledgerApi,
+    purchaseSession,
+    previewCc,
+    approvalUrl: walletApprovalUrl,
+    clearApprovalUrl,
+    disconnectWallet,
+  } = useDappContext();
   const {
     totalCc,
     loading: balanceLoading,
@@ -100,6 +110,16 @@ export function useTrafficPurchase({
   const [approvalUrl, setApprovalUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [preparing, setPreparing] = useState(false);
+  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
+  const [contextRefresh, setContextRefresh] = useState(0);
+  const [pathRefresh, setPathRefresh] = useState(0);
+  const reconciliationRef = useRef<{
+    partyId: string;
+    userId?: string;
+    commandId: string;
+    beginExclusive: number;
+    pathLabel: string;
+  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -134,7 +154,7 @@ export function useTrafficPurchase({
     return () => {
       cancelled = true;
     };
-  }, [domainId]);
+  }, [contextRefresh, domainId]);
 
   useEffect(() => {
     const partyId = primaryAccount?.partyId;
@@ -177,9 +197,17 @@ export function useTrafficPurchase({
     return () => {
       cancelled = true;
     };
-  }, [domainId, primaryAccount?.partyId]);
+  }, [domainId, pathRefresh, primaryAccount?.partyId]);
 
   const resolvedPath = pathMode;
+  const retryContext = useCallback(
+    () => setContextRefresh((current) => current + 1),
+    [],
+  );
+  const retryPath = useCallback(
+    () => setPathRefresh((current) => current + 1),
+    [],
+  );
 
   const trafficBytes = Number(bytes);
   const priced =
@@ -229,7 +257,38 @@ export function useTrafficPurchase({
     setCommandId(null);
     setSubmitError(null);
     setApprovalUrl(null);
-  }, []);
+    setOutcomeUnknown(false);
+    reconciliationRef.current = null;
+    clearApprovalUrl();
+  }, [clearApprovalUrl]);
+
+  const recheckOutcome = useCallback(async () => {
+    const pending = reconciliationRef.current;
+    if (!pending) return;
+    setBusy(true);
+    setPhase("Checking the submitted transaction…");
+    try {
+      const found = await resolveSubmittedUpdateId(ledgerApi, {
+        partyId: pending.partyId,
+        userId: pending.userId,
+        commandOrSubmissionIds: [pending.commandId],
+        beginExclusive: pending.beginExclusive,
+      });
+      if (!found || !isLedgerUpdateId(found)) {
+        setPhase("Submission status is still unknown. Check your wallet before retrying.");
+        return;
+      }
+      setUpdateId(found);
+      setCommandId(pending.commandId);
+      setOutcomeUnknown(false);
+      reconciliationRef.current = null;
+      setPhase(`Submitted${pending.pathLabel}.`);
+      await refreshBalance();
+      onPurchased?.();
+    } finally {
+      setBusy(false);
+    }
+  }, [ledgerApi, onPurchased, refreshBalance]);
 
   const onPurchase = useCallback(async () => {
     if (!canPurchase || !context || !memberId || !priced || !primaryAccount || !rates) {
@@ -254,6 +313,9 @@ export function useTrafficPurchase({
     setUpdateId(null);
     setCommandId(null);
     setApprovalUrl(null);
+    setOutcomeUnknown(false);
+    reconciliationRef.current = null;
+    clearApprovalUrl();
     if (previewCc !== null) {
       setBusy(true);
       setPhase("Waiting for wallet approval…");
@@ -389,7 +451,7 @@ export function useTrafficPurchase({
             )
           : null;
       const submitOptions = {
-        timeoutMs: 600_000,
+        timeoutMs: 60_000,
         onApprovalUrl: (url: string) => setApprovalUrl(url),
         confirmExecuted: confirmationRequest
           ? (_commandId: string, signal: AbortSignal) =>
@@ -412,7 +474,7 @@ export function useTrafficPurchase({
             : " (legacy)";
       let succeeded = outcome.ok;
       let reportedUpdateId = outcome.ok ? (outcome.updateId ?? null) : null;
-      if (!outcome.ok && outcome.timedOut) {
+      if (!outcome.ok && !outcome.safeToRetry) {
         setPhase("Reading the ledger update…");
         const found = await resolveSubmittedUpdateId(ledgerApi, {
           partyId: primaryAccount.partyId,
@@ -423,6 +485,20 @@ export function useTrafficPurchase({
         if (found && isLedgerUpdateId(found)) {
           succeeded = true;
           reportedUpdateId = found;
+        } else {
+          setCommandId(outcome.commandId);
+          setOutcomeUnknown(true);
+          reconciliationRef.current = {
+            partyId: primaryAccount.partyId,
+            userId: status?.session?.userId,
+            commandId: outcome.commandId,
+            beginExclusive: ledgerOffsetBeforeSubmit,
+            pathLabel,
+          };
+          setPhase(
+            "Submission status is unknown. Check your wallet before retrying.",
+          );
+          return;
         }
       }
       if (!succeeded) {
@@ -464,6 +540,7 @@ export function useTrafficPurchase({
     ledgerApi,
     memberId,
     chargedCc,
+    clearApprovalUrl,
     onQuoteStale,
     roundContractId,
     onPurchased,
@@ -489,8 +566,10 @@ export function useTrafficPurchase({
     connection,
     primaryAccount,
     contextError,
+    retryContext,
     pathStatus,
     pathError,
+    retryPath,
     pathMode,
     setPathMode,
     resolvedPath,
@@ -507,11 +586,15 @@ export function useTrafficPurchase({
     phase,
     updateId,
     commandId,
-    approvalUrl,
+    approvalUrl: approvalUrl ?? walletApprovalUrl,
+    outcomeUnknown,
+    recheckOutcome,
     clearOutcome,
     totalCc,
     balanceLoading,
     balanceError,
+    refreshBalance,
+    disconnectWallet,
   };
 }
 

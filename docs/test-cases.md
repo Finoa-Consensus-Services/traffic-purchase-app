@@ -6,8 +6,8 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 | Suite | Command | Runner | Files | Test Cases | Runs in CI |
 | --- | --- | --- | ---: | ---: | --- |
-| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 56 | 193 | Yes (every push / PR) |
-| Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 30 | Yes (every push / PR) |
+| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 57 | 200 | Yes (every push / PR) |
+| Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 34 | Yes (every push / PR) |
 
 ---
 
@@ -64,8 +64,9 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | `errors.test.ts` (4) | CIP-0103 provider errors (`userRejectedRequest`, `unauthorized`, `unsupportedMethod`, `disconnected`, `chainDisconnected`), RPC errors (`transactionRejected`, `resourceUnavailable`), `LOCAL_VERDICT_INACTIVE_CONTRACTS`, non-object errors, `messageForTxFailure`, `isUnsupportedWalletOperation` code + keyword checks. | Returns user-friendly copy for every known error code/pattern; identifies unsupported operations by code or message (`unknown choice`, `transferfactory`, `not support`) without false positives on user rejection. |
 | `normalize.test.ts` (1) | Single wallet, array, `null`/`undefined`, primary vs non-primary selection. | Normalizes to array (`[]` for nullish) and picks `primary: true`, falling back to first entry or `null`. |
 | `tx-match.test.ts` (7) | Exact `commandId` match, single mismatched `executed` event, multiple ambiguous `executed` events, mismatched `failed` event, non-terminal events (`pending`), `watchTransaction` listener attachment/timeout/cancel cleanup, blocked popup URL capture (`trackPopupOpen`). | Exact `commandId` wins; single mismatched `executed` matches while mismatched `failed` and ambiguous pairs return `null`; timeout and `cancel()` both reject and detach listeners; blocked popups emit the assigned approval URL. |
-| `transactions.test.ts` (10) | `submitPrepareExecute` sync-capable (`browser`) `prepareExecuteAndWait` success/failure/throw fallback to `prepareExecute` + `txChanged`; a Vala result that carries an update id without `status`; PartyLayer's receipt finishing the purchase without a second wallet request; Loop Data remaining available when PartyLayer does not report an update; `txChanged` or an independently confirmed ledger result arriving while the wallet callback remains open; `remote` provider skipping sync path; `prepareExecute` rejection cleaning up listeners with no unhandled promise rejection; timeout returning `timedOut: true`; missing provider error; `submitPrepareExecuteWithLegacyFallback` retrying legacy only on unsupported errors (never on user rejection). | Returns `{ ok: true, commandId, updateId }` from the PartyLayer receipt first, then from the wallet callback, and from Loop Data only when neither reports the update. |
-| `loop-cip103-adapter.test.ts` (5) | Native Loop capability declaration, CIP-0103 connection, Loop `canton:devnet` mapped to PartyLayer `canton:da-devnet`, unrestricted `ledger-end` forwarding, and one-step `prepareExecuteAndWait`. | Replaces PartyLayer's legacy Loop adapter without adding a wallet entry, omits unsupported separate signing, accepts Loop's Devnet id, and returns only a real executed update. |
+| `transactions.test.ts` (11) | `submitPrepareExecute` success/failure, unsupported-method fallback, PartyLayer/Loop Data confirmation, rejection, disconnect and timeout classification, and unknown post-submit errors. | Definite rejection is safely retryable; an unknown post-submit outcome never sends a second request and remains in reconciliation. |
+| `loop-cip103-adapter.test.ts` (6) | Native Loop capabilities, Devnet mapping, stale-session reset/reconnect, wrong-network rejection, unrestricted `ledger-end`, and one-step `prepareExecuteAndWait`. | Clears only `loop_connect` and `partylayer_active_session`, retries once with a fresh Loop ticket, and never accepts a wrong-network session. |
+| `vala-popup-guard.test.ts` (4) | Safe approval navigation, cross-origin rejection, pending `about:blank` cleanup, prepare timeout, and unmodified polling timeout. | Vala can navigate only to its configured HTTPS origin; stalled preparation closes the blank popup and returns a terminal error. |
 | `party-layer-provider.test.ts` (2) | Object with `request`, `on`, and `removeListener`. Listing wallets on the beta channel. | Accepts a CIP-0103 provider surface and rejects incomplete objects. Announced extensions stay in the list beside the beta catalog. |
 | `party-layer-receipt.test.ts` (3) | A submitted PartyLayer receipt that carries an update id, a Vala result nested under `tx.payload`, and a rejected status. | Reads the ledger update from PartyLayer's own receipt and ignores a rejected status. |
 | `ledger-response.test.ts` (4) | Direct ledger-end offset, PartyLayer `response` JSON envelope, active-contract rows inside that envelope, and a payload with no offset. | Balance and contract reads use the same ledger object whether the wallet returns it directly or inside PartyLayer's response string. |
@@ -126,14 +127,14 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 6. Browser E2E Tests (`e2e/buy.spec.ts` — 30 cases)
+## 6. Browser E2E Tests (`e2e/buy.spec.ts` — 34 cases)
 
 Runs against the local Next.js app (`http://localhost:3107/buy`) with `APP_NETWORK=devnet`, using a mocked CIP-0103 browser extension wallet (`e2e/wallet.ts`) and mocked `/api/**` routes (`e2e/network.ts`). Devnet opens PartyLayer first. The current wallet list stays under **Other connection methods**.
 
 | # | Test Case | Expected Result |
 | ---: | --- | --- |
 | 1 | Approved purchase credits traffic | Completes validator lookup -> 1 MB quote (`600.00 CC` / `60.00 USD`) -> wallet connect (balance stays in the header only) -> Review (no minimum row) -> Legacy `AmuletRules_BuyMemberTraffic` submit -> **Traffic credited** receipt with clickable Lighthouse link (`https://lighthouse.cantonloop.com/transactions/<1220...>`) -> **Buy again** returns to Validator step. |
-| 2 | Rejected signature returns to a declined screen | Failed wallet execution opens **Not approved** (`Transaction failed`); **Back to review** returns to Review. |
+| 2 | Rejected signature retries safely | Failed wallet execution opens **Not approved** with **Try again**, **Switch wallet**, and **Disconnect**; a later approved retry succeeds without losing the purchase. |
 | 3 | PartyLayer connect buys traffic | **Connect Wallet** opens the PartyLayer window while **Playwright wallet** stays hidden. Connecting it there and confirming the legacy purchase reaches **Traffic credited**. |
 | 4 | Wallet request declined with CIP-0103 4001 | `prepareExecute` returns code `4001`. **Not approved** shows `You declined the request in your wallet.` |
 | 5 | Unsupported wallet method CIP-0103 4200 | `prepareExecute` returns code `4200`. **Not approved** shows `This wallet does not support that operation.` |
@@ -162,3 +163,7 @@ Runs against the local Next.js app (`http://localhost:3107/buy`) with `APP_NETWO
 | 28 | Disconnected wallet network shows warning and blocks confirm | Wallet with `isNetworkConnected: false` shows `Wallet is not connected to a Canton network (synchronizer offline).` and keeps **Confirm in wallet** disabled. |
 | 29 | Added wallet persists and can be removed | A wallet added under **Other connection methods** is still listed after reload, shows a **Remove** control, and stays gone after that control is used and the page reloads. Discovered extension wallets have no remove control. |
 | 30 | Lookup errors show cleaned Scan error name | Raw Scan `400` path/JSON error renders concisely as `Could not decode member ID` and keeps **Continue** disabled. |
+| 31 | Balance read can recover | A temporary Ledger API failure exposes **Retry balance**; retry restores the balance and keeps the entered traffic amount. |
+| 32 | Context and path reads can recover | Temporary purchase-context and path-status failures expose separate retry actions and preserve the review input. |
+| 33 | Transfer context can recover | A pre-submit transfer-context failure returns to a retryable state; the same reviewed purchase succeeds after the API recovers. |
+| 34 | Unknown submission reconciles safely | An ambiguous post-submit error stays on Processing with **Check status** and no resubmit action; ledger reconciliation completes it without sending a second wallet request. |

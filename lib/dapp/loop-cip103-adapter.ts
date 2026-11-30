@@ -24,6 +24,32 @@ import {
 } from "@partylayer/core";
 
 type LoopClient = Pick<typeof loop, "getCip103Provider" | "init">;
+type BrowserStorage = Pick<Storage, "removeItem">;
+
+export const LOOP_SESSION_STORAGE_KEY = "loop_connect";
+export const PARTY_LAYER_SESSION_STORAGE_KEY = "partylayer_active_session";
+
+const browserStorage = (): BrowserStorage | null => {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+};
+
+/** Clear only the wallet records owned by Loop and PartyLayer. */
+export const clearLoopPartyLayerSession = (
+  storage: BrowserStorage | null = browserStorage(),
+): void => {
+  if (!storage) return;
+  try {
+    storage.removeItem(LOOP_SESSION_STORAGE_KEY);
+    storage.removeItem(PARTY_LAYER_SESSION_STORAGE_KEY);
+  } catch {
+    // A fresh in-memory connection can still be attempted when storage is blocked.
+  }
+};
 
 const LOOP_CAPABILITIES: CapabilityKey[] = [
   "connect",
@@ -111,37 +137,18 @@ export class LoopCip103Adapter implements WalletAdapter {
     ctx: AdapterContext,
     opts?: { timeoutMs?: number },
   ): Promise<AdapterConnectResult> {
-    const provider = this.initialize(ctx, ctx.network, opts?.timeoutMs);
-    const connection = await provider.request({ method: "connect" });
-    if (!connection.isConnected) {
-      throw new Error(connection.reason ?? "Loop did not establish a wallet session.");
+    try {
+      return await this.connectProvider(ctx, ctx.network, opts?.timeoutMs);
+    } catch (error) {
+      if (!this.shouldRecoverConnection(error)) throw error;
+      ctx.logger.warn("Resetting a stale Loop session before reconnecting", error);
+      await this.resetProvider();
+      return this.connectProvider(ctx, ctx.network, opts?.timeoutMs);
     }
-
-    const [account, network] = await Promise.all([
-      provider.request({ method: "getPrimaryAccount" }),
-      provider.request({ method: "getActiveNetwork" }),
-    ]);
-
-    const partyId = toPartyId(account.partyId);
-    return {
-      partyId,
-      session: {
-        walletId: this.walletId,
-        partyId,
-        network: toPartyLayerNetwork(network.networkId),
-        createdAt: Date.now(),
-      },
-      capabilities: this.getCapabilities(),
-    };
   }
 
   async disconnect(_ctx: AdapterContext, _session: Session): Promise<void> {
-    if (!this.provider) {
-      return;
-    }
-
-    await this.provider.request({ method: "disconnect" });
-    this.provider = null;
+    await this.resetProvider();
   }
 
   async restore(
@@ -155,7 +162,9 @@ export class LoopCip103Adapter implements WalletAdapter {
     try {
       const provider = this.initialize(ctx, persisted.network);
       const connection = await provider.request({ method: "isConnected" });
-      if (!connection.isConnected) {
+      if (!connection.isConnected || connection.isNetworkConnected === false) {
+        clearLoopPartyLayerSession();
+        this.provider = null;
         return null;
       }
 
@@ -164,6 +173,14 @@ export class LoopCip103Adapter implements WalletAdapter {
         provider.request({ method: "getActiveNetwork" }),
       ]);
       if (account.partyId !== persisted.partyId) {
+        clearLoopPartyLayerSession();
+        this.provider = null;
+        return null;
+      }
+      const restoredNetwork = toPartyLayerNetwork(network.networkId);
+      if (restoredNetwork !== toPartyLayerNetwork(persisted.network)) {
+        clearLoopPartyLayerSession();
+        this.provider = null;
         return null;
       }
 
@@ -171,11 +188,12 @@ export class LoopCip103Adapter implements WalletAdapter {
         ...persisted,
         walletId: this.walletId,
         partyId: toPartyId(account.partyId),
-        network: toPartyLayerNetwork(network.networkId),
+        network: restoredNetwork,
         capabilitiesSnapshot: this.getCapabilities(),
       };
     } catch (error) {
       ctx.logger.warn("Failed to restore Loop CIP-0103 session", error);
+      clearLoopPartyLayerSession();
       this.provider = null;
       return null;
     }
@@ -250,6 +268,72 @@ export class LoopCip103Adapter implements WalletAdapter {
       connectTimeoutMs === undefined ? undefined : { connectTimeoutMs },
     );
     return this.provider;
+  }
+
+  private async connectProvider(
+    ctx: AdapterContext,
+    network: string,
+    connectTimeoutMs?: number,
+  ): Promise<AdapterConnectResult> {
+    const provider = this.initialize(ctx, network, connectTimeoutMs);
+    const connection = await provider.request({ method: "connect" });
+    if (!connection.isConnected || connection.isNetworkConnected === false) {
+      throw new Error(
+        connection.reason ??
+          connection.networkReason ??
+          "Loop did not establish a wallet session.",
+      );
+    }
+
+    const [account, activeNetwork] = await Promise.all([
+      provider.request({ method: "getPrimaryAccount" }),
+      provider.request({ method: "getActiveNetwork" }),
+    ]);
+    const expectedNetwork = toPartyLayerNetwork(network);
+    const connectedNetwork = toPartyLayerNetwork(activeNetwork.networkId);
+    if (expectedNetwork !== connectedNetwork) {
+      throw new Error(
+        `Loop connected to ${activeNetwork.networkId}, but this app requires ${expectedNetwork}.`,
+      );
+    }
+
+    const partyId = toPartyId(account.partyId);
+    return {
+      partyId,
+      session: {
+        walletId: this.walletId,
+        partyId,
+        network: connectedNetwork,
+        createdAt: Date.now(),
+      },
+      capabilities: this.getCapabilities(),
+    };
+  }
+
+  private shouldRecoverConnection(error: unknown): boolean {
+    if (!(error instanceof Error)) return true;
+    const message = error.message.toLowerCase();
+    return (
+      message.includes("unauthor") ||
+      message.includes("disconnect") ||
+      message.includes("network") ||
+      message.includes("session") ||
+      message.includes("ticket") ||
+      message.includes("connect")
+    );
+  }
+
+  private async resetProvider(): Promise<void> {
+    const provider = this.provider;
+    this.provider = null;
+    if (provider) {
+      try {
+        await provider.request({ method: "disconnect" });
+      } catch {
+        // The local records still have to be removed when the remote ticket is stale.
+      }
+    }
+    clearLoopPartyLayerSession();
   }
 
   private requireProvider(): Cip103Provider {

@@ -40,6 +40,7 @@ export function WalletDialog({
     refreshWallets,
     connectWallet,
     disconnectWallet,
+    reconnectPartyLayer,
     registerRemoteWallet,
     removeSavedWallet,
     partyLayerEnabled,
@@ -96,6 +97,10 @@ export function WalletDialog({
 
   const handleRemoveWallet = (providerId: string) => {
     void removeSavedWallet(providerId);
+  };
+
+  const handleReconnectLoop = () => {
+    void reconnectPartyLayer("loop");
   };
 
   const handleAddWallet = () => {
@@ -276,6 +281,16 @@ export function WalletDialog({
           </div>
         ) : (
           <div className="grid gap-3">
+            {balanceError && status?.provider?.id === "loop" ? (
+              <button
+                type="button"
+                className={primaryButton}
+                disabled={busy}
+                onClick={handleReconnectLoop}
+              >
+                Reconnect Loop
+              </button>
+            ) : null}
             <button
               type="button"
               className={primaryButton}

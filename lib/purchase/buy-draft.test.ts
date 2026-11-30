@@ -49,7 +49,8 @@ test("an in-flight purchase reloads on review", () => {
   writeBuyDraft({ ...draft, step: "processing" as BuyDraft["step"] }, storage);
   assert.equal(readBuyDraft(storage)?.step, "review");
   assert.equal(buyDraftStep("processing"), "review");
-  assert.equal(buyDraftStep("complete"), "complete");
+  assert.equal(buyDraftStep("rejected"), "review");
+  assert.equal(buyDraftStep("complete"), "target");
 });
 
 test("a broken draft is ignored", () => {

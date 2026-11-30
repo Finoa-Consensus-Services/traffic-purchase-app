@@ -194,7 +194,7 @@ test("ledger confirmation finishes while the wallet callback is still open", asy
   assert.equal(listenerCount(), 0);
 });
 
-test("submitPrepareExecute falls back to prepareExecute + txChanged when prepareExecuteAndWait throws", async () => {
+test("submitPrepareExecute falls back only when prepareExecuteAndWait is unsupported", async () => {
   const { provider, listenerCount } = createMockProvider(async (_params, emit) => {
     emit({
       status: "executed",
@@ -205,7 +205,7 @@ test("submitPrepareExecute falls back to prepareExecute + txChanged when prepare
 
   const result = await submitPrepareExecute(baseParams, browserStatus, {
     prepareExecuteAndWait: async () => {
-      throw new Error("prepareExecuteAndWait not implemented");
+      throw providerErrors.unsupportedMethod("prepareExecuteAndWait not implemented");
     },
     provider,
   });
@@ -215,6 +215,27 @@ test("submitPrepareExecute falls back to prepareExecute + txChanged when prepare
     updateId: "1220ef01",
   });
   assert.equal(listenerCount(), 0);
+});
+
+test("an unknown prepareExecuteAndWait error never submits a second request", async () => {
+  let fallbackRequests = 0;
+  const { provider } = createMockProvider(async () => {
+    fallbackRequests += 1;
+  });
+
+  const result = await submitPrepareExecute(baseParams, browserStatus, {
+    prepareExecuteAndWait: async () => {
+      throw new Error("Response channel closed after submission");
+    },
+    provider,
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(fallbackRequests, 0);
+  if (!result.ok) {
+    assert.equal(result.kind, "unknown");
+    assert.equal(result.safeToRetry, false);
+  }
 });
 
 test("submitPrepareExecute skips prepareExecuteAndWait for remote providers and handles txChanged failure", async () => {
@@ -246,6 +267,8 @@ test("submitPrepareExecute cleans up listener on prepareExecute rejection and su
   if (!rejectOutcome.ok) {
     assert.equal(rejectOutcome.code, errorCodes.provider.userRejectedRequest);
     assert.equal(rejectOutcome.timedOut, false);
+    assert.equal(rejectOutcome.kind, "rejected");
+    assert.equal(rejectOutcome.safeToRetry, true);
   }
   assert.equal(rejected.listenerCount(), 0);
 
@@ -257,6 +280,8 @@ test("submitPrepareExecute cleans up listener on prepareExecute rejection and su
   assert.equal(timeoutOutcome.ok, false);
   if (!timeoutOutcome.ok) {
     assert.equal(timeoutOutcome.timedOut, true);
+    assert.equal(timeoutOutcome.kind, "unknown");
+    assert.equal(timeoutOutcome.safeToRetry, false);
   }
   assert.equal(silent.listenerCount(), 0);
 

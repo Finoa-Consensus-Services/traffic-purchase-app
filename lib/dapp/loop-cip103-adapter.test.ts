@@ -7,7 +7,11 @@ import {
   type Cip103LedgerApiRequest,
 } from "@fivenorth/loop-sdk";
 import type { AdapterContext, Session } from "@partylayer/core";
-import { LoopCip103Adapter } from "@/lib/dapp/loop-cip103-adapter";
+import {
+  LOOP_SESSION_STORAGE_KEY,
+  LoopCip103Adapter,
+  PARTY_LAYER_SESSION_STORAGE_KEY,
+} from "@/lib/dapp/loop-cip103-adapter";
 
 const account = {
   primary: true,
@@ -48,6 +52,27 @@ const useBrowserEnvironment = (t: TestContext): void => {
     }
     Reflect.deleteProperty(globalThis, "window");
   });
+};
+
+const useBrowserStorage = (t: TestContext): Set<string> => {
+  const keys = new Set([LOOP_SESSION_STORAGE_KEY, PARTY_LAYER_SESSION_STORAGE_KEY]);
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      localStorage: {
+        removeItem: (key: string) => keys.delete(key),
+      },
+    },
+  });
+  t.after(() => {
+    if (descriptor) {
+      Object.defineProperty(globalThis, "window", descriptor);
+      return;
+    }
+    Reflect.deleteProperty(globalThis, "window");
+  });
+  return keys;
 };
 
 const createAdapter = (
@@ -105,7 +130,7 @@ test("Loop CIP-0103 adapter connects through the native provider", async (t) => 
   });
 });
 
-test("Loop CIP-0103 adapter keeps a different Loop network visible", async (t) => {
+test("Loop CIP-0103 adapter rejects a wallet on another network after a fresh retry", async (t) => {
   useBrowserEnvironment(t);
   const initCalls: Array<Parameters<typeof loop.init>[0]> = [];
   const provider = new Cip103Provider({
@@ -118,13 +143,43 @@ test("Loop CIP-0103 adapter keeps a different Loop network visible", async (t) =
   });
   const adapter = createAdapter(provider, initCalls);
 
-  const result = await adapter.connect(
-    { ...context, network: "canton:da-devnet" },
-    { timeoutMs: 10_000 },
+  await assert.rejects(
+    adapter.connect(
+      { ...context, network: "canton:da-devnet" },
+      { timeoutMs: 10_000 },
+    ),
+    /requires canton:da-devnet/,
   );
 
   assert.equal(initCalls[0]?.network, "devnet");
-  assert.equal(result.session.network, "canton:da-mainnet");
+  assert.equal(initCalls.length, 2);
+});
+
+test("Loop CIP-0103 adapter clears stale sessions and reconnects once", async (t) => {
+  const storedKeys = useBrowserStorage(t);
+  const staleProvider = new Cip103Provider({
+    connect: async () => ({ isConnected: true, isNetworkConnected: true }),
+    disconnect: async () => null,
+    getPrimaryAccount: async () => {
+      throw new Error("Unauthorized stale session");
+    },
+    getActiveNetwork: async () => ({ networkId: account.networkId }),
+  });
+  const freshProvider = new Cip103Provider({
+    connect: async () => ({ isConnected: true, isNetworkConnected: true }),
+    getPrimaryAccount: async () => account,
+    getActiveNetwork: async () => ({ networkId: account.networkId }),
+  });
+  const providers = [staleProvider, freshProvider];
+  const adapter = new LoopCip103Adapter({
+    init: () => {},
+    getCip103Provider: () => providers.shift() ?? freshProvider,
+  });
+
+  const result = await adapter.connect(context);
+
+  assert.equal(result.partyId, account.partyId);
+  assert.deepEqual([...storedKeys], []);
 });
 
 test("Loop CIP-0103 adapter forwards ledger-end without a legacy allowlist", async (t) => {

@@ -239,6 +239,20 @@ test("listAmuletHoldings skips non-Amulet instruments, allows expired locks, and
   );
 });
 
+test("listAmuletHoldings surfaces the wallet error when every ACS request fails", async () => {
+  const ledgerApi = async (params: {
+    resource: string;
+  }): Promise<Record<string, unknown>> => {
+    if (params.resource === "/v2/state/ledger-end") return { offset: 99 };
+    throw new Error("Ledger temporarily unavailable.");
+  };
+
+  await assert.rejects(
+    listAmuletHoldings(ledgerApi, "alice::1220"),
+    /Ledger temporarily unavailable/,
+  );
+});
+
 test("selectInputAmuletCids picks largest UTXOs first and throws on insufficient or zero balance", async () => {
   const mkApi = (amounts: Array<[string, string]>) => async (params: { resource: string }) => {
     if (params.resource === "/v2/state/ledger-end") return { offset: 10 };

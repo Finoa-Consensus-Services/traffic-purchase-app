@@ -342,6 +342,8 @@ async function listAmuletHoldingsFromBodies(
   ledgerApi: LedgerApiFn,
   bodies: Record<string, unknown>[],
 ): Promise<AmuletHolding[]> {
+  let successfulResponses = 0;
+  let lastError: unknown = null;
   for (const body of bodies) {
     let response: unknown;
     try {
@@ -350,7 +352,9 @@ async function listAmuletHoldingsFromBodies(
         resource: "/v2/state/active-contracts",
         body: body as Record<string, unknown>,
       });
-    } catch {
+      successfulResponses += 1;
+    } catch (error) {
+      lastError = error;
       continue;
     }
     const byCid = new Map<string, AmuletHolding>();
@@ -365,6 +369,7 @@ async function listAmuletHoldingsFromBodies(
     }
   }
 
+  if (successfulResponses === 0 && lastError) throw lastError;
   return [];
 }
 

@@ -5,7 +5,8 @@ export type WalletDecision =
   | "hang"
   | "reject"
   | "user-rejected"
-  | "unsupported";
+  | "unsupported"
+  | "unknown-error";
 
 export type FakeWalletOptions = {
   decision: WalletDecision;
@@ -18,6 +19,10 @@ export type FakeWalletOptions = {
   reportedUpdateId?: string;
   /** Real ledger update ID returned from `/v2/commands/completions` when resolving a UUID. */
   resolvedUpdateId?: string;
+  /** Reject active-contract reads so balance retry UI can be exercised. */
+  ledgerError?: boolean;
+  /** Whether completions can reconcile an unknown submit result. Defaults to true. */
+  completionFound?: boolean;
 };
 
 type WalletWindow = Window & {
@@ -201,19 +206,28 @@ export async function installFakeWallet(
               ? ((view.__playwrightLastPrepare as { commandId: string }).commandId)
               : "cmd-playwright";
           reply(request.id, {
-            result: [
-              {
-                completionResponse: {
-                  Completion: {
-                    value: {
-                      commandId: lastCommandId,
-                      submissionId: reportedId,
-                      updateId: resolvedId,
+            result:
+              settings().completionFound === false
+                ? []
+                : [
+                    {
+                      completionResponse: {
+                        Completion: {
+                          value: {
+                            commandId: lastCommandId,
+                            submissionId: reportedId,
+                            updateId: resolvedId,
+                          },
+                        },
+                      },
                     },
-                  },
-                },
-              },
-            ],
+                  ],
+          });
+          return;
+        }
+        if (settings().ledgerError) {
+          reply(request.id, {
+            error: { code: -32002, message: "Ledger temporarily unavailable." },
           });
           return;
         }
@@ -232,6 +246,12 @@ export async function installFakeWallet(
         }
         if (decision === "unsupported") {
           reply(request.id, { error: { code: 4200, message: "Unsupported method." } });
+          return;
+        }
+        if (decision === "unknown-error") {
+          reply(request.id, {
+            error: { code: -32603, message: "Response channel closed after submission." },
+          });
           return;
         }
         if (request.method === "prepareExecute") {

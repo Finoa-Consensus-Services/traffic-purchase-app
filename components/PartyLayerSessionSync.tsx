@@ -2,7 +2,9 @@
 
 import { useEffect } from "react";
 import { useAccount, usePartyLayer } from "@partylayer/react";
+import { toWalletId } from "@partylayer/core";
 import { useDappContext } from "@/components/DappProvider";
+import { clearLoopPartyLayerSession } from "@/lib/dapp/loop-cip103-adapter";
 import {
   commandIdFromPartyLayerStatus,
   updateIdFromPartyLayerStatus,
@@ -15,6 +17,7 @@ export function PartyLayerSessionSync() {
     adoptPartyLayerProvider,
     releasePartyLayerProvider,
     registerPartyLayerDisconnect,
+    registerPartyLayerReconnect,
     registerPartyLayerSubmit,
   } = useDappContext();
 
@@ -22,6 +25,19 @@ export function PartyLayerSessionSync() {
     registerPartyLayerDisconnect(() => client.disconnect());
     return () => registerPartyLayerDisconnect(null);
   }, [client, registerPartyLayerDisconnect]);
+
+  useEffect(() => {
+    registerPartyLayerReconnect(async (providerId) => {
+      try {
+        await client.disconnect();
+      } catch {
+        // A stale wallet transport may reject disconnect; the local session still must reset.
+      }
+      if (providerId === "loop") clearLoopPartyLayerSession();
+      await client.connect({ walletId: toWalletId(providerId) });
+    });
+    return () => registerPartyLayerReconnect(null);
+  }, [client, registerPartyLayerReconnect]);
 
   useEffect(() => {
     if (!isConnected) {
@@ -43,11 +59,28 @@ export function PartyLayerSessionSync() {
   useEffect(() => {
     if (!isConnected) return;
     return client.on("tx:status", (event) => {
-      const updateId = updateIdFromPartyLayerStatus(event);
+      if (!("status" in event)) return;
+      const statusEvent = event as typeof event & { status: string };
+      if (statusEvent.status === "rejected" || statusEvent.status === "failed") {
+        const commandId = commandIdFromPartyLayerStatus(statusEvent);
+        if (!commandId) return;
+        client.asProvider().emit("txChanged", {
+          status: "failed",
+          commandId,
+          payload: {
+            reason:
+              statusEvent.status === "rejected"
+                ? "The transaction was rejected."
+                : "The transaction failed in the wallet.",
+          },
+        });
+        return;
+      }
+      const updateId = updateIdFromPartyLayerStatus(statusEvent);
       if (!updateId) return;
       client.asProvider().emit("txChanged", {
         status: "executed",
-        commandId: commandIdFromPartyLayerStatus(event) ?? updateId,
+        commandId: commandIdFromPartyLayerStatus(statusEvent) ?? updateId,
         payload: { updateId, completionOffset: 0 },
       });
     });

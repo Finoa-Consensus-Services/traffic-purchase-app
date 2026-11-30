@@ -340,6 +340,19 @@ export function BuyWizard() {
   const commitQuoteRef = useRef(commitQuote);
   commitQuoteRef.current = commitQuote;
 
+  const handleRetryQuote = async () => {
+    setQuoteError(null);
+    setQuoteRefreshError(null);
+    try {
+      commitQuote(await requestQuote());
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "The network quote is unavailable.";
+      if (quote) setQuoteRefreshError(message);
+      else setQuoteError(message);
+    }
+  };
+
   useEffect(() => {
     if (purchase.busy) {
       setStep("processing");
@@ -632,6 +645,15 @@ export function BuyWizard() {
                       : "Paste a participant id (PAR::…) or a party id."}
                 </p>
                 {quoteError ? <p className="text-sm text-danger">{uiErrorName(quoteError)}</p> : null}
+                {quoteError ? (
+                  <button
+                    className={secondaryButton}
+                    type="button"
+                    onClick={() => void handleRetryQuote()}
+                  >
+                    Retry quote
+                  </button>
+                ) : null}
                 {!quote && !quoteError ? <p className="text-sm text-ink-muted">Reading the network quote…</p> : null}
                 {lookupError ? <p className="text-sm text-danger">{uiErrorName(lookupError)}</p> : null}
                 {lookupMessage ? <p className="text-sm text-ink-muted">{lookupMessage}</p> : null}
@@ -766,6 +788,28 @@ export function BuyWizard() {
                 </p>
               ) : null}
               {quoteRefreshError ? <p className="text-sm text-danger">{uiErrorName(quoteRefreshError)}</p> : null}
+              {quoteRefreshError ? (
+                <button
+                  className={secondaryButton}
+                  type="button"
+                  onClick={() => void handleRetryQuote()}
+                >
+                  Retry quote
+                </button>
+              ) : null}
+              {purchase.balanceError ? (
+                <div className="grid gap-2">
+                  <p className="text-sm text-danger">{uiErrorName(purchase.balanceError)}</p>
+                  <button
+                    className={secondaryButton}
+                    type="button"
+                    disabled={purchase.balanceLoading}
+                    onClick={() => void purchase.refreshBalance()}
+                  >
+                    Retry balance
+                  </button>
+                </div>
+              ) : null}
               {amountQuote ? (
                 <div className="grid gap-2">
                   {mode === "bytes" ? (
@@ -904,6 +948,15 @@ export function BuyWizard() {
                 </p>
               ) : null}
               {quoteRefreshError ? <p className="text-sm text-danger">{uiErrorName(quoteRefreshError)}</p> : null}
+              {quoteRefreshError ? (
+                <button
+                  className={secondaryButton}
+                  type="button"
+                  onClick={() => void handleRetryQuote()}
+                >
+                  Retry quote
+                </button>
+              ) : null}
               {priceError ? <p className="text-sm text-danger">{priceError}</p> : null}
               <p className="text-sm text-ink">CC spent on traffic does not come back. The traffic stays with that validator.</p>
               <PathMenu value={purchase.pathMode} onChange={purchase.setPathMode} />
@@ -917,11 +970,70 @@ export function BuyWizard() {
                   Wallet is not connected to a Canton network ({networkReason}).
                 </p>
               ) : null}
-              {purchase.submitError ? <p className="text-sm text-danger">{uiErrorName(purchase.submitError)}</p> : null}
-              {purchase.contextError ? <p className="text-sm text-danger">{uiErrorName(purchase.contextError)}</p> : null}
-              {purchase.pathError ? <p className="text-sm text-danger">{uiErrorName(purchase.pathError)}</p> : null}
+              {purchase.submitError ? (
+                <div className="grid gap-2">
+                  <p className="text-sm text-danger">{uiErrorName(purchase.submitError)}</p>
+                  <button
+                    className={secondaryButton}
+                    type="button"
+                    disabled={purchase.preparing || purchase.busy}
+                    onClick={() => {
+                      confirmAfterAssert.current = true;
+                      void assertPurchasePrice();
+                    }}
+                  >
+                    Retry purchase
+                  </button>
+                </div>
+              ) : null}
+              {purchase.balanceError ? (
+                <div className="grid gap-2">
+                  <p className="text-sm text-danger">{uiErrorName(purchase.balanceError)}</p>
+                  <button
+                    className={secondaryButton}
+                    type="button"
+                    disabled={purchase.balanceLoading}
+                    onClick={() => void purchase.refreshBalance()}
+                  >
+                    Retry balance
+                  </button>
+                </div>
+              ) : null}
+              {purchase.contextError ? (
+                <div className="grid gap-2">
+                  <p className="text-sm text-danger">{uiErrorName(purchase.contextError)}</p>
+                  <button
+                    className={secondaryButton}
+                    type="button"
+                    onClick={purchase.retryContext}
+                  >
+                    Retry purchase context
+                  </button>
+                </div>
+              ) : null}
+              {purchase.pathError ? (
+                <div className="grid gap-2">
+                  <p className="text-sm text-danger">{uiErrorName(purchase.pathError)}</p>
+                  <button
+                    className={secondaryButton}
+                    type="button"
+                    onClick={purchase.retryPath}
+                  >
+                    Retry purchase path
+                  </button>
+                </div>
+              ) : null}
               {purchase.pathStatus?.transferFactoryProbeError ? (
-                <p className="text-sm text-danger">{uiErrorName(purchase.pathStatus.transferFactoryProbeError)}</p>
+                <div className="grid gap-2">
+                  <p className="text-sm text-danger">{uiErrorName(purchase.pathStatus.transferFactoryProbeError)}</p>
+                  <button
+                    className={secondaryButton}
+                    type="button"
+                    onClick={purchase.retryPath}
+                  >
+                    Retry transfer factory
+                  </button>
+                </div>
               ) : null}
               <label className="flex items-start gap-2">
                 <input
@@ -989,6 +1101,25 @@ export function BuyWizard() {
                   Open wallet
                 </a>
               ) : null}
+              {purchase.outcomeUnknown ? (
+                <div className="grid gap-3">
+                  <button
+                    className={primaryButton}
+                    type="button"
+                    disabled={purchase.busy}
+                    onClick={() => void purchase.recheckOutcome()}
+                  >
+                    Check status
+                  </button>
+                  <button
+                    className={secondaryButton}
+                    type="button"
+                    onClick={() => setWalletOpen(true)}
+                  >
+                    Open wallet settings
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -998,16 +1129,32 @@ export function BuyWizard() {
                 Not approved
               </h2>
               <p className="text-sm text-ink-muted">{purchase.submitError ? uiErrorName(purchase.submitError) : "The purchase was not confirmed."}</p>
-              <button
-                className={primaryButton}
-                type="button"
-                onClick={() => {
-                  purchase.clearOutcome();
-                  setStep("review");
-                }}
-              >
-                Back to review
-              </button>
+              <div className="grid gap-3">
+                <button
+                  className={primaryButton}
+                  type="button"
+                  onClick={() => {
+                    purchase.clearOutcome();
+                    setStep("review");
+                  }}
+                >
+                  Try again
+                </button>
+                <button
+                  className={secondaryButton}
+                  type="button"
+                  onClick={() => setWalletOpen(true)}
+                >
+                  Switch wallet
+                </button>
+                <button
+                  className={ghostButton}
+                  type="button"
+                  onClick={() => void purchase.disconnectWallet()}
+                >
+                  Disconnect
+                </button>
+              </div>
             </div>
           ) : null}
 

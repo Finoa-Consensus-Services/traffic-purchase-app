@@ -47,6 +47,7 @@ import {
 } from "@/lib/local-preview";
 import { normalizeWalletList, primaryWallet } from "@/lib/dapp/normalize";
 import { isWalletRpcProvider } from "@/lib/dapp/party-layer-provider";
+import { subscribeWalletInteractions } from "@/lib/dapp/wallet-interaction";
 
 type SessionProvider = NonNullable<ReturnType<DiscoveryClient["getActiveSession"]>>["provider"];
 type WalletOwner = "discovery" | "partylayer" | "preview" | "handoff" | null;
@@ -89,7 +90,11 @@ type DappContextValue = {
   adoptPartyLayerProvider: (provider: unknown) => Promise<void>;
   releasePartyLayerProvider: () => void;
   registerPartyLayerDisconnect: (disconnect: (() => Promise<void>) | null) => void;
+  registerPartyLayerReconnect: (
+    reconnect: ((providerId: string) => Promise<void>) | null,
+  ) => void;
   registerPartyLayerSubmit: (submit: PartyLayerSubmit | null) => void;
+  reconnectPartyLayer: (providerId: string) => Promise<boolean>;
   refreshWallets: () => Promise<void>;
   connectWallet: (providerId: string) => Promise<ConnectWalletResult>;
   disconnectWallet: () => Promise<void>;
@@ -166,7 +171,22 @@ export function DappProvider({
   const externalProviderRef = useRef<SessionProvider | null>(null);
   const adoptGenerationRef = useRef(0);
   const partyLayerDisconnectRef = useRef<(() => Promise<void>) | null>(null);
+  const partyLayerReconnectRef = useRef<
+    ((providerId: string) => Promise<void>) | null
+  >(null);
   const partyLayerSubmitRef = useRef<PartyLayerSubmit | null>(null);
+
+  useEffect(
+    () =>
+      subscribeWalletInteractions((interaction) => {
+        if (interaction.approvalUrl) {
+          setApprovalUrl(interaction.approvalUrl);
+          setError(null);
+        }
+        if (interaction.error) setError(interaction.error);
+      }),
+    [],
+  );
 
   const syncWallets = useCallback(() => {
     const discovery = discoveryRef.current;
@@ -586,6 +606,30 @@ export function DappProvider({
     partyLayerDisconnectRef.current = disconnect;
   }, []);
 
+  const registerPartyLayerReconnect = useCallback(
+    (reconnect: ((providerId: string) => Promise<void>) | null) => {
+      partyLayerReconnectRef.current = reconnect;
+    },
+    [],
+  );
+
+  const reconnectPartyLayer = useCallback(async (providerId: string) => {
+    const reconnect = partyLayerReconnectRef.current;
+    if (!reconnect) return false;
+    setBusy(true);
+    setError(null);
+    setApprovalUrl(null);
+    try {
+      await reconnect(providerId);
+      return true;
+    } catch (err) {
+      setError(messageForProviderError(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   const registerPartyLayerSubmit = useCallback((submit: PartyLayerSubmit | null) => {
     partyLayerSubmitRef.current = submit;
   }, []);
@@ -618,7 +662,9 @@ export function DappProvider({
       adoptPartyLayerProvider,
       releasePartyLayerProvider,
       registerPartyLayerDisconnect,
+      registerPartyLayerReconnect,
       registerPartyLayerSubmit,
+      reconnectPartyLayer,
       refreshWallets,
       connectWallet,
       disconnectWallet,
@@ -644,7 +690,9 @@ export function DappProvider({
       adoptPartyLayerProvider,
       releasePartyLayerProvider,
       registerPartyLayerDisconnect,
+      registerPartyLayerReconnect,
       registerPartyLayerSubmit,
+      reconnectPartyLayer,
       refreshWallets,
       connectWallet,
       disconnectWallet,

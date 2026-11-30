@@ -43,7 +43,8 @@ function isMember(value: unknown): value is BuyDraftMember {
 }
 
 export function buyDraftStep(step: string): BuyDraftStep {
-  if (step === "processing") return "review";
+  if (step === "processing" || step === "rejected") return "review";
+  if (step === "complete") return "target";
   return STEPS.has(step as BuyDraftStep) ? (step as BuyDraftStep) : "target";
 }
 
