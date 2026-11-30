@@ -47,6 +47,16 @@ async function openLegacyWallets(page: Page) {
   return dialog;
 }
 
+async function openConnectedWalletDialog(page: Page, partyName: RegExp = /alice::1220/) {
+  const dialog = page.getByRole("dialog", { name: "Wallet", exact: true });
+  const walletButton = page.locator("header").getByRole("button", { name: partyName });
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await walletButton.click();
+    await expect(dialog).toBeVisible({ timeout: 500 });
+  }).toPass();
+  return dialog;
+}
+
 async function connectWallet(page: Page) {
   const dialog = await openLegacyWallets(page);
   const wallet = dialog.getByRole("button", { name: "Playwright wallet" });
@@ -154,6 +164,26 @@ test("PartyLayer connect buys traffic and keeps the current wallet list collapse
   await expect(page.locator("header").getByRole("button", { name: /alice::1220/ })).toBeVisible();
   await confirmLegacyPurchase(page);
   await expect(page.getByRole("heading", { name: "Traffic credited" })).toBeVisible();
+});
+
+test("opening PartyLayer during a wallet switch clears the stale chooser", async ({ page }) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
+  await quoteOneMegabyte(page);
+  const dialog = await openWalletDialog(page);
+  await dialog.getByRole("button", { name: "Connect Wallet", exact: true }).click();
+  const partyLayer = page.getByRole("dialog", { name: "Connect Wallet", exact: true });
+  await partyLayer.getByRole("button", { name: "Playwright wallet" }).click();
+  await expect(page.locator("header").getByRole("button", { name: /alice::1220/ })).toBeVisible();
+  await expect(partyLayer).toBeHidden();
+
+  const connectedDialog = await openConnectedWalletDialog(page);
+  await connectedDialog.getByRole("button", { name: "Switch wallet" }).click();
+  const switchDialog = page.getByRole("dialog", { name: "Connect wallet", exact: true });
+  await switchDialog
+    .getByRole("button", { name: "Connect Wallet", exact: true })
+    .dispatchEvent("click");
+
+  await expect(page.locator("#wallet-dialog-title")).toHaveText("Wallet");
 });
 
 test("PartyLayer shows the wallet connection phase when a backend refuses the session", async ({

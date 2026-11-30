@@ -82,8 +82,15 @@ export function WalletDialog({
   }, [open, refreshWallets]);
 
   const handleOpenPartyLayer = () => {
+    setSwitching(false);
     dialogRef.current?.close();
     setPartyLayerOpen(true);
+  };
+
+  const finishPartyLayerDialog = () => {
+    setSwitching(false);
+    setPartyLayerOpen(false);
+    onClose();
   };
 
   const handleConnect = (providerId: string) => {
@@ -220,7 +227,11 @@ export function WalletDialog({
   return (
     <>
       {partyLayerEnabled ? (
-        <PartyLayerModal open={partyLayerOpen} onClose={() => setPartyLayerOpen(false)} />
+        <PartyLayerModal
+          open={partyLayerOpen}
+          onClose={finishPartyLayerDialog}
+          onConnect={finishPartyLayerDialog}
+        />
       ) : null}
       <dialog
       ref={dialogRef}

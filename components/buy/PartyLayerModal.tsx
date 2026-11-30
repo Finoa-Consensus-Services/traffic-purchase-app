@@ -8,9 +8,11 @@ import { useDappContext } from "@/components/DappProvider";
 export function PartyLayerModal({
   open,
   onClose,
+  onConnect,
 }: {
   open: boolean;
   onClose: () => void;
+  onConnect?: () => void;
 }) {
   const [approvalUrl, setApprovalUrl] = useState<string | null>(null);
   const { error } = useDappContext();
@@ -25,7 +27,11 @@ export function PartyLayerModal({
 
   return (
     <>
-      <WalletModal isOpen={open} onClose={onClose} />
+      <WalletModal
+        isOpen={open}
+        onClose={onClose}
+        onConnect={onConnect ? () => onConnect() : undefined}
+      />
       {open && approvalUrl ? (
         <a
           className="fixed right-4 bottom-4 z-[100] inline-flex h-12 items-center justify-center rounded-full bg-accent px-5 text-sm font-bold text-white"
