@@ -255,3 +255,32 @@ test("Loop CIP-0103 adapter signs, submits, and waits in one request", async (t)
     updateId: "update-42",
   });
 });
+
+test("Loop CIP-0103 adapter identifies wallet-side preparation failures", async (t) => {
+  useBrowserEnvironment(t);
+  const provider = new Cip103Provider({
+    connect: async () => ({
+      isConnected: true,
+      isNetworkConnected: true,
+    }),
+    getPrimaryAccount: async () => account,
+    getActiveNetwork: async () => ({ networkId: account.networkId }),
+    prepareExecuteAndWait: async () => {
+      throw new Error("Couldn't prepare this transaction");
+    },
+  });
+  const adapter = createAdapter(provider);
+  await connectAdapter(adapter);
+
+  await assert.rejects(
+    adapter.submitTransaction(context, session, {
+      signedTx: {
+        commandId: "traffic-purchase-failed",
+        commands: [
+          { ExerciseCommand: { templateId: "pkg:Module:Template" } },
+        ],
+      },
+    }),
+    /Loop transaction preparation failed \(-32603\): Couldn't prepare this transaction/,
+  );
+});

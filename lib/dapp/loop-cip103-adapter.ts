@@ -22,6 +22,8 @@ import {
   type TxReceipt,
   type WalletAdapter,
 } from "@partylayer/core";
+import { wrapProviderFailure } from "@/lib/dapp/errors";
+import { reportWalletFailure } from "@/lib/dapp/wallet-interaction";
 
 type LoopClient = Pick<typeof loop, "getCip103Provider" | "init">;
 type BrowserStorage = Pick<Storage, "removeItem">;
@@ -140,10 +142,18 @@ export class LoopCip103Adapter implements WalletAdapter {
     try {
       return await this.connectProvider(ctx, ctx.network, opts?.timeoutMs);
     } catch (error) {
-      if (!this.shouldRecoverConnection(error)) throw error;
+      if (!this.shouldRecoverConnection(error)) {
+        reportWalletFailure("loop", "connection", error);
+        throw wrapProviderFailure("loop", "connection", error);
+      }
       ctx.logger.warn("Resetting a stale Loop session before reconnecting", error);
       await this.resetProvider();
-      return this.connectProvider(ctx, ctx.network, opts?.timeoutMs);
+      try {
+        return await this.connectProvider(ctx, ctx.network, opts?.timeoutMs);
+      } catch (retryError) {
+        reportWalletFailure("loop", "connection", retryError);
+        throw wrapProviderFailure("loop", "connection", retryError);
+      }
     }
   }
 
@@ -209,10 +219,15 @@ export class LoopCip103Adapter implements WalletAdapter {
       throw new Error("Loop requires a CIP-0103 prepare-execute request.");
     }
 
-    const result = await provider.request({
-      method: "prepareExecuteAndWait",
-      params: params.signedTx,
-    });
+    const result = await provider
+      .request({
+        method: "prepareExecuteAndWait",
+        params: params.signedTx,
+      })
+      .catch((error: unknown) => {
+        reportWalletFailure("loop", "transaction preparation", error);
+        throw wrapProviderFailure("loop", "transaction preparation", error);
+      });
     const executed = result.tx;
 
     if (!executed.payload.updateId) {

@@ -30,7 +30,10 @@ import type { ProviderAdapter, WalletInfo } from "@canton-network/core-wallet-di
 import { buildAdditionalAdapters } from "@/lib/dapp/config";
 import { dappLog, dappWarn } from "@/lib/dapp/client-log";
 import { discoverExtensionAdapters } from "@/lib/dapp/discover-wallets";
-import { messageForProviderError } from "@/lib/dapp/errors";
+import {
+  messageForProviderError,
+  providerFailureDiagnostic,
+} from "@/lib/dapp/errors";
 import {
   forgetSavedWallet,
   readSavedWallets,
@@ -436,12 +439,29 @@ export function DappProvider({
       const finish = async () => {
         bindSession();
         const latest = await refreshStatus();
+        const connected = latest?.connection.isConnected === true;
         dappLog("wallet", "Connect finished", {
-          isConnected: latest?.connection.isConnected === true,
+          isConnected: connected,
           providerId: latest?.provider?.id,
           networkId: latest?.network?.networkId,
         });
-        return latest?.connection.isConnected === true;
+        if (!connected) {
+          const connection = latest?.connection as
+            | { reason?: string; networkReason?: string }
+            | undefined;
+          const reason =
+            connection?.reason ??
+            connection?.networkReason ??
+            "The wallet reported that it is not connected.";
+          setError(
+            providerFailureDiagnostic(
+              latest?.provider?.id ?? providerId,
+              "connection",
+              new Error(reason),
+            ).summary,
+          );
+        }
+        return connected;
       };
       try {
         dappLog("wallet", "Connect started", { providerId });

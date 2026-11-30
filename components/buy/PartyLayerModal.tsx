@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { WalletModal } from "@partylayer/react";
 import { installPopupCapture } from "@/lib/dapp/popup-capture";
+import { useDappContext } from "@/components/DappProvider";
 
 export function PartyLayerModal({
   open,
@@ -12,6 +13,7 @@ export function PartyLayerModal({
   onClose: () => void;
 }) {
   const [approvalUrl, setApprovalUrl] = useState<string | null>(null);
+  const { error } = useDappContext();
 
   useEffect(() => {
     if (!open) {
@@ -33,6 +35,15 @@ export function PartyLayerModal({
         >
           Open wallet
         </a>
+      ) : null}
+      {open && error ? (
+        <div
+          className="fixed right-4 bottom-20 z-[110] max-w-md rounded-2xl border border-danger/30 bg-white p-4 text-sm shadow-xl"
+          role="alert"
+        >
+          <p className="font-bold text-danger">Wallet diagnostic</p>
+          <p className="mt-1 text-ink-muted">{error}</p>
+        </div>
       ) : null}
     </>
   );

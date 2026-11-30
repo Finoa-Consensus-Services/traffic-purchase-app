@@ -156,6 +156,24 @@ test("PartyLayer connect buys traffic and keeps the current wallet list collapse
   await expect(page.getByRole("heading", { name: "Traffic credited" })).toBeVisible();
 });
 
+test("PartyLayer shows the wallet connection phase when a backend refuses the session", async ({
+  page,
+}) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)], {
+    ...approvedWallet,
+    connectFailure: true,
+  });
+  const dialog = await openWalletDialog(page);
+  await dialog.getByRole("button", { name: "Connect Wallet", exact: true }).click();
+  const partyLayer = page.getByRole("dialog", { name: "Connect Wallet", exact: true });
+  await partyLayer.getByRole("button", { name: "Playwright wallet" }).click();
+
+  const diagnostic = page.getByRole("alert").filter({ hasText: "Wallet diagnostic" });
+  await expect(diagnostic).toBeVisible();
+  await expect(diagnostic.getByText(/Wallet connection failed/)).toBeVisible();
+  await expect(page.locator("header").getByRole("button", { name: "Connect wallet" })).toBeVisible();
+});
+
 test("a declined wallet request stays on the declined screen", async ({ page }) => {
   await openBuy(page, [memberFixture(MEMBER_ID)], {
     decision: "user-rejected",

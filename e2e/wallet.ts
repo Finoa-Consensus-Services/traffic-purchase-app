@@ -23,6 +23,8 @@ export type FakeWalletOptions = {
   ledgerError?: boolean;
   /** Whether completions can reconcile an unknown submit result. Defaults to true. */
   completionFound?: boolean;
+  /** Return a disconnected result from `connect` to exercise wallet-backend failures. */
+  connectFailure?: boolean;
 };
 
 type WalletWindow = Window & {
@@ -164,8 +166,13 @@ export async function installFakeWallet(
       const params = request.params ?? {};
 
       if (request.method === "connect") {
-        connected = true;
-        reply(request.id, { result: connection(true) });
+        connected = settings().connectFailure !== true;
+        reply(request.id, {
+          result: {
+            ...connection(connected),
+            ...(connected ? {} : { reason: "wallet backend unavailable" }),
+          },
+        });
         return;
       }
       if (request.method === "disconnect") {

@@ -4,6 +4,58 @@ import {
   toJsonRpcError,
 } from "@canton-network/core-rpc-errors";
 
+export type WalletFailurePhase =
+  | "connection"
+  | "network readiness"
+  | "transaction preparation"
+  | "submission";
+
+export type ProviderFailureDiagnostic = {
+  walletId: string;
+  phase: WalletFailurePhase;
+  code?: string | number;
+  message: string;
+  summary: string;
+};
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  typeof value === "object" && value !== null
+    ? (value as Record<string, unknown>)
+    : null;
+
+const errorCode = (error: unknown): string | number | undefined => {
+  const code = asRecord(error)?.code;
+  return typeof code === "string" || typeof code === "number"
+    ? code
+    : undefined;
+};
+
+/** Keep wallet diagnostics useful without exposing parties, contracts, tokens, or blobs. */
+export function sanitizeProviderErrorMessage(message: string): string {
+  const withoutSensitiveUrls = message.replace(
+    /https?:\/\/[^\s"'<>]+/gi,
+    (value) => {
+      try {
+        const url = new URL(value);
+        return `${url.origin}${url.pathname}`;
+      } catch {
+        return "[wallet URL]";
+      }
+    },
+  );
+  return withoutSensitiveUrls
+    .replace(
+      /\b[A-Za-z0-9][A-Za-z0-9._-]{0,80}::(?:1220)?[a-fA-F0-9]{32,}\b/g,
+      "[party]",
+    )
+    .replace(/\b00[a-fA-F0-9]{64,}\b/g, "[contract]")
+    .replace(/\b1220[a-fA-F0-9]{32,}\b/g, "[ledger id]")
+    .replace(/\b(?:eyJ|Cg)[A-Za-z0-9+/_=-]{120,}\b/g, "[encoded data]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 320);
+}
+
 /** Normalize wallet / SDK failures to a CIP-0103 `JsonRpcError` when possible. */
 export function normalizeProviderError(error: unknown) {
   return toJsonRpcError(error);
@@ -56,9 +108,13 @@ export function messageForProviderError(error: unknown): string {
       case errorCodes.rpc.resourceUnavailable:
         return "The wallet event channel timed out. Try again.";
       case errorCodes.rpc.invalidInput:
-        return fallback || "The wallet rejected the request parameters.";
+        return sanitizeProviderErrorMessage(
+          fallback || "The wallet rejected the request parameters.",
+        );
       default:
-        return fallback || "The wallet request failed.";
+        return sanitizeProviderErrorMessage(
+          fallback || "The wallet request failed.",
+        );
     }
   } catch {
     const record = error as { message?: string };
@@ -66,8 +122,68 @@ export function messageForProviderError(error: unknown): string {
       typeof record.message === "string" && record.message.length > 0
         ? record.message
         : "The wallet request failed.";
-    return message;
+    return sanitizeProviderErrorMessage(message);
   }
+}
+
+const phaseFromValue = (
+  value: unknown,
+  fallback: WalletFailurePhase,
+): WalletFailurePhase => {
+  if (value === "connect" || value === "restore") return "connection";
+  if (value === "ledgerApi") return "network readiness";
+  if (value === "prepareExecute" || value === "prepareExecuteAndWait") {
+    return "transaction preparation";
+  }
+  if (value === "submitTransaction" || value === "signTransaction") {
+    return "submission";
+  }
+  return fallback;
+};
+
+export function phaseFromProviderError(
+  error: unknown,
+  fallback: WalletFailurePhase,
+): WalletFailurePhase {
+  const details = asRecord(asRecord(error)?.details);
+  return phaseFromValue(details?.phase, fallback);
+}
+
+export function providerFailureDiagnostic(
+  walletId: string,
+  phase: WalletFailurePhase,
+  error: unknown,
+): ProviderFailureDiagnostic {
+  const resolvedPhase = phaseFromProviderError(error, phase);
+  const message = messageForProviderError(error);
+  const code = errorCode(error);
+  const walletName =
+    walletId === "loop"
+      ? "Loop"
+      : walletId === "vala"
+        ? "Vala"
+        : "Wallet";
+  const codeLabel = code === undefined ? "" : ` (${String(code)})`;
+  return {
+    walletId,
+    phase: resolvedPhase,
+    code,
+    message,
+    summary: `${walletName} ${resolvedPhase} failed${codeLabel}: ${message}`,
+  };
+}
+
+export function wrapProviderFailure(
+  walletId: string,
+  phase: WalletFailurePhase,
+  error: unknown,
+): Error {
+  const diagnostic = providerFailureDiagnostic(walletId, phase, error);
+  const wrapped = new Error(diagnostic.summary, { cause: error });
+  if (diagnostic.code !== undefined) {
+    Object.assign(wrapped, { code: diagnostic.code });
+  }
+  return wrapped;
 }
 
 export function messageForTxFailure(reason?: string): string {

@@ -5,7 +5,9 @@ import {
   isUnsupportedWalletOperation,
   messageForProviderError,
   messageForTxFailure,
+  providerFailureDiagnostic,
   rpcCodeFromProviderError,
+  sanitizeProviderErrorMessage,
 } from "./errors";
 
 test("messageForProviderError maps CIP-103 userRejectedRequest", () => {
@@ -64,4 +66,40 @@ test("isUnsupportedWalletOperation detects unsupportedMethod code and message ke
   assert.equal(isUnsupportedWalletOperation(new Error("Wallet does not support this")), true);
   assert.equal(isUnsupportedWalletOperation(providerErrors.userRejectedRequest("no")), false);
   assert.equal(isUnsupportedWalletOperation(null), false);
+});
+
+test("provider diagnostics identify the wallet phase and redact ledger identifiers", () => {
+  const error = Object.assign(
+    new Error(
+      "Could not prepare 00abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdef " +
+        "for alice::1220abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd",
+    ),
+    {
+      code: "TRANSPORT_ERROR",
+      details: { phase: "submitTransaction", walletId: "loop" },
+    },
+  );
+
+  const diagnostic = providerFailureDiagnostic(
+    "loop",
+    "transaction preparation",
+    error,
+  );
+
+  assert.equal(diagnostic.code, "TRANSPORT_ERROR");
+  assert.equal(diagnostic.phase, "submission");
+  assert.match(diagnostic.summary, /^Loop submission failed \(TRANSPORT_ERROR\):/);
+  assert.doesNotMatch(diagnostic.summary, /alice::|00abcdef/);
+});
+
+test("provider diagnostics remove URL credentials and encoded payloads", () => {
+  const encoded = `Cg${"A".repeat(180)}`;
+  const sanitized = sanitizeProviderErrorMessage(
+    `Request https://wallet.example/approve?token=secret failed with ${encoded}`,
+  );
+
+  assert.equal(
+    sanitized,
+    "Request https://wallet.example/approve failed with [encoded data]",
+  );
 });

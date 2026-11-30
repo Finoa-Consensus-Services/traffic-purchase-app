@@ -9,6 +9,8 @@ import {
   commandIdFromPartyLayerStatus,
   updateIdFromPartyLayerStatus,
 } from "@/lib/dapp/party-layer-receipt";
+import { phaseFromProviderError } from "@/lib/dapp/errors";
+import { reportWalletFailure } from "@/lib/dapp/wallet-interaction";
 
 export function PartyLayerSessionSync() {
   const client = usePartyLayer();
@@ -25,6 +27,34 @@ export function PartyLayerSessionSync() {
     registerPartyLayerDisconnect(() => client.disconnect());
     return () => registerPartyLayerDisconnect(null);
   }, [client, registerPartyLayerDisconnect]);
+
+  useEffect(
+    () =>
+      client.on("error", (event) => {
+        if (event.type !== "error") return;
+        const partyLayerError = event.error as Error & {
+          details?: Record<string, unknown>;
+        };
+        const details =
+          typeof partyLayerError.details === "object" &&
+          partyLayerError.details !== null
+            ? partyLayerError.details
+            : null;
+        const walletId =
+          details && typeof details.walletId === "string"
+            ? details.walletId
+            : "wallet";
+        reportWalletFailure(
+          walletId,
+          phaseFromProviderError(
+            event.error,
+            isConnected ? "submission" : "connection",
+          ),
+          event.error,
+        );
+      }),
+    [client, isConnected],
+  );
 
   useEffect(() => {
     registerPartyLayerReconnect(async (providerId) => {

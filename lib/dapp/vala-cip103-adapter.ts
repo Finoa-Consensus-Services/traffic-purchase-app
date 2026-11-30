@@ -13,13 +13,17 @@ import {
   type ValaProviderDeps,
 } from "@vala-wallet/dapp-sdk";
 import type { OfficialAdapterFactory } from "@partylayer/core";
-import { messageForProviderError } from "@/lib/dapp/errors";
-import { reportWalletInteraction } from "@/lib/dapp/wallet-interaction";
+import {
+  wrapProviderFailure,
+  type WalletFailurePhase,
+} from "@/lib/dapp/errors";
+import { reportWalletFailure } from "@/lib/dapp/wallet-interaction";
 import {
   createTimedValaFetch,
   createValaPopupTracker,
   type ValaPopupLike,
 } from "@/lib/dapp/vala-popup-guard";
+import { failedValaConnectionReason } from "@/lib/dapp/vala-connection";
 
 class GuardedValaProvider extends ValaProvider {
   constructor(
@@ -32,21 +36,38 @@ class GuardedValaProvider extends ValaProvider {
   override async request<M extends keyof DappRpcTypes>(
     args: RequestArgs<DappRpcTypes, M>,
   ): Promise<DappRpcTypes[M]["result"]> {
+    const phase: WalletFailurePhase =
+      args.method === "connect"
+        ? "connection"
+        : args.method === "prepareExecute" ||
+            args.method === "prepareExecuteAndWait"
+          ? "transaction preparation"
+          : "submission";
     const closesApprovalPopup =
       args.method === "prepareExecute" ||
       args.method === "prepareExecuteAndWait" ||
       args.method === "signMessage";
     try {
-      return await super.request(args);
+      const result = await super.request(args);
+      const failedConnection =
+        args.method === "connect"
+          ? failedValaConnectionReason(result)
+          : null;
+      if (failedConnection) {
+        try {
+          await super.request({ method: "disconnect" });
+        } catch {
+          // Vala clears its local token before asking the stale remote session to disconnect.
+        }
+        throw new Error(failedConnection);
+      }
+      return result;
     } catch (error) {
       if (closesApprovalPopup) {
         this.closePendingPopups();
-        reportWalletInteraction({
-          walletId: VALA_PROVIDER_ID,
-          error: messageForProviderError(error),
-        });
       }
-      throw error;
+      reportWalletFailure(VALA_PROVIDER_ID, phase, error);
+      throw wrapProviderFailure(VALA_PROVIDER_ID, phase, error);
     } finally {
       if (closesApprovalPopup) this.closePendingPopups();
     }

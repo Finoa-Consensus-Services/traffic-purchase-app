@@ -6,8 +6,8 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 | Suite | Command | Runner | Files | Test Cases | Runs in CI |
 | --- | --- | --- | ---: | ---: | --- |
-| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 57 | 200 | Yes (every push / PR) |
-| Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 34 | Yes (every push / PR) |
+| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 58 | 204 | Yes (every push / PR) |
+| Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 35 | Yes (every push / PR) |
 
 ---
 
@@ -57,15 +57,16 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 2. Unit Tests — Wallet / CIP-0103 dApp Layer (`lib/dapp/*.test.ts` — 40 cases)
+## 2. Unit Tests — Wallet / CIP-0103 dApp Layer (`lib/dapp/*.test.ts` — 44 cases)
 
 | File | Scenarios Covered | Expected Result |
 | --- | --- | --- |
-| `errors.test.ts` (4) | CIP-0103 provider errors (`userRejectedRequest`, `unauthorized`, `unsupportedMethod`, `disconnected`, `chainDisconnected`), RPC errors (`transactionRejected`, `resourceUnavailable`), `LOCAL_VERDICT_INACTIVE_CONTRACTS`, non-object errors, `messageForTxFailure`, `isUnsupportedWalletOperation` code + keyword checks. | Returns user-friendly copy for every known error code/pattern; identifies unsupported operations by code or message (`unknown choice`, `transferfactory`, `not support`) without false positives on user rejection. |
+| `errors.test.ts` (6) | CIP-0103 provider errors, RPC errors, inactive contracts, unsupported-operation detection, failure-phase diagnostics, and redaction of parties, contracts, URLs, and encoded payloads. | Returns user-friendly copy and a sanitized wallet/phase/code diagnostic without exposing transaction data. |
 | `normalize.test.ts` (1) | Single wallet, array, `null`/`undefined`, primary vs non-primary selection. | Normalizes to array (`[]` for nullish) and picks `primary: true`, falling back to first entry or `null`. |
 | `tx-match.test.ts` (7) | Exact `commandId` match, single mismatched `executed` event, multiple ambiguous `executed` events, mismatched `failed` event, non-terminal events (`pending`), `watchTransaction` listener attachment/timeout/cancel cleanup, blocked popup URL capture (`trackPopupOpen`). | Exact `commandId` wins; single mismatched `executed` matches while mismatched `failed` and ambiguous pairs return `null`; timeout and `cancel()` both reject and detach listeners; blocked popups emit the assigned approval URL. |
 | `transactions.test.ts` (11) | `submitPrepareExecute` success/failure, unsupported-method fallback, PartyLayer/Loop Data confirmation, rejection, disconnect and timeout classification, and unknown post-submit errors. | Definite rejection is safely retryable; an unknown post-submit outcome never sends a second request and remains in reconciliation. |
-| `loop-cip103-adapter.test.ts` (6) | Native Loop capabilities, Devnet mapping, stale-session reset/reconnect, wrong-network rejection, unrestricted `ledger-end`, and one-step `prepareExecuteAndWait`. | Clears only `loop_connect` and `partylayer_active_session`, retries once with a fresh Loop ticket, and never accepts a wrong-network session. |
+| `loop-cip103-adapter.test.ts` (7) | Native Loop capabilities, Devnet mapping, stale-session reset/reconnect, wrong-network rejection, unrestricted `ledger-end`, one-step `prepareExecuteAndWait`, and a wallet-side prepare failure. | Clears only `loop_connect` and `partylayer_active_session`, retries once with a fresh Loop ticket, never accepts a wrong-network session, and identifies preparation as the failing phase. |
+| `vala-cip103-adapter.test.ts` (1) | A stored Vala session returns `isConnected: false`, with and without a wallet reason. | Preserves the vendor reason and supplies actionable reconnect copy when Vala omits it. |
 | `vala-popup-guard.test.ts` (4) | Safe approval navigation, cross-origin rejection, pending `about:blank` cleanup, prepare timeout, and unmodified polling timeout. | Vala can navigate only to its configured HTTPS origin; stalled preparation closes the blank popup and returns a terminal error. |
 | `party-layer-provider.test.ts` (2) | Object with `request`, `on`, and `removeListener`. Listing wallets on the beta channel. | Accepts a CIP-0103 provider surface and rejects incomplete objects. Announced extensions stay in the list beside the beta catalog. |
 | `party-layer-receipt.test.ts` (3) | A submitted PartyLayer receipt that carries an update id, a Vala result nested under `tx.payload`, and a rejected status. | Reads the ledger update from PartyLayer's own receipt and ignores a rejected status. |
@@ -127,7 +128,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 6. Browser E2E Tests (`e2e/buy.spec.ts` — 34 cases)
+## 6. Browser E2E Tests (`e2e/buy.spec.ts` — 35 cases)
 
 Runs against the local Next.js app (`http://localhost:3107/buy`) with `APP_NETWORK=devnet`, using a mocked CIP-0103 browser extension wallet (`e2e/wallet.ts`) and mocked `/api/**` routes (`e2e/network.ts`). Devnet opens PartyLayer first. The current wallet list stays under **Other connection methods**.
 
@@ -167,3 +168,4 @@ Runs against the local Next.js app (`http://localhost:3107/buy`) with `APP_NETWO
 | 32 | Context and path reads can recover | Temporary purchase-context and path-status failures expose separate retry actions and preserve the review input. |
 | 33 | Transfer context can recover | A pre-submit transfer-context failure returns to a retryable state; the same reviewed purchase succeeds after the API recovers. |
 | 34 | Unknown submission reconciles safely | An ambiguous post-submit error stays on Processing with **Check status** and no resubmit action; ledger reconciliation completes it without sending a second wallet request. |
+| 35 | PartyLayer connection refusal shows its phase | A wallet backend returning `isConnected: false` leaves the account disconnected and displays a sanitized **Wallet connection failed** diagnostic beside PartyLayer's error. |
