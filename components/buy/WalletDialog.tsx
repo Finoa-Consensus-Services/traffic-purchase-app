@@ -102,6 +102,11 @@ export function WalletDialog({
     });
   };
 
+  const handleSwitchWallet = () => {
+    setSwitching(true);
+    void disconnectWallet();
+  };
+
   const handleRemoveWallet = (providerId: string) => {
     void removeSavedWallet(providerId);
   };
@@ -276,7 +281,12 @@ export function WalletDialog({
           <div className="grid gap-3">
             {partyLayerEnabled ? (
               <>
-                <button type="button" className={primaryButton} onClick={handleOpenPartyLayer}>
+                <button
+                  type="button"
+                  className={primaryButton}
+                  disabled={busy || !ready}
+                  onClick={handleOpenPartyLayer}
+                >
                   Connect Wallet
                 </button>
                 <details>
@@ -306,7 +316,7 @@ export function WalletDialog({
               type="button"
               className={primaryButton}
               disabled={busy || !ready}
-              onClick={() => setSwitching(true)}
+              onClick={handleSwitchWallet}
             >
               Switch wallet
             </button>

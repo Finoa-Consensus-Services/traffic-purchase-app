@@ -166,19 +166,34 @@ test("PartyLayer connect buys traffic and keeps the current wallet list collapse
   await expect(page.getByRole("heading", { name: "Traffic credited" })).toBeVisible();
 });
 
-test("opening PartyLayer during a wallet switch clears the stale chooser", async ({ page }) => {
+test("switching wallets disconnects the current session before PartyLayer reconnects", async ({
+  page,
+}) => {
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   await quoteOneMegabyte(page);
   await connectWallet(page);
 
   const connectedDialog = await openConnectedWalletDialog(page);
   await connectedDialog.getByRole("button", { name: "Switch wallet" }).click();
-  const switchDialog = page.getByRole("dialog", { name: "Connect wallet", exact: true });
-  await switchDialog
-    .getByRole("button", { name: "Connect Wallet", exact: true })
-    .dispatchEvent("click");
+  await expect(
+    page.locator("header").getByRole("button", { name: "Connect wallet", exact: true }),
+  ).toBeVisible();
+  const rpcBeforeReconnect = await page.evaluate(
+    () => (window as Window & { __playwrightRpc?: string[] }).__playwrightRpc ?? [],
+  );
+  expect(rpcBeforeReconnect.lastIndexOf("disconnect")).toBeGreaterThan(
+    rpcBeforeReconnect.indexOf("connect"),
+  );
 
-  await expect(page.locator("#wallet-dialog-title")).toHaveText("Wallet");
+  const switchDialog = page.getByRole("dialog", { name: "Connect wallet", exact: true });
+  const reconnect = switchDialog.getByRole("button", { name: "Connect Wallet", exact: true });
+  await expect(reconnect).toBeEnabled();
+  await reconnect.click();
+  const reconnectModal = page.getByRole("dialog", { name: "Connect Wallet", exact: true });
+  await reconnectModal.getByRole("button", { name: "Playwright wallet" }).click();
+
+  await expect(page.locator("header").getByRole("button", { name: /alice::1220/ })).toBeVisible();
+  await expect(reconnectModal).toBeHidden();
 });
 
 test("PartyLayer shows the wallet connection phase when a backend refuses the session", async ({
