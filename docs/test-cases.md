@@ -6,7 +6,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 | Suite | Command | Runner | Files | Test Cases | Runs in CI |
 | --- | --- | --- | ---: | ---: | --- |
-| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 60 | 209 | Yes (every push / PR) |
+| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 60 | 210 | Yes (every push / PR) |
 | Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 35 | Yes (every push / PR) |
 
 ---
@@ -66,7 +66,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | `normalize.test.ts` (1) | Single wallet, array, `null`/`undefined`, primary vs non-primary selection. | Normalizes to array (`[]` for nullish) and picks `primary: true`, falling back to first entry or `null`. |
 | `tx-match.test.ts` (7) | Exact `commandId` match, single mismatched `executed` event, multiple ambiguous `executed` events, mismatched `failed` event, non-terminal events (`pending`), `watchTransaction` listener attachment/timeout/cancel cleanup, blocked popup URL capture (`trackPopupOpen`). | Exact `commandId` wins; single mismatched `executed` matches while mismatched `failed` and ambiguous pairs return `null`; timeout and `cancel()` both reject and detach listeners; blocked popups emit the assigned approval URL. |
 | `transactions.test.ts` (11) | `submitPrepareExecute` success/failure, unsupported-method fallback, PartyLayer/Loop Data confirmation, rejection, disconnect and timeout classification, and unknown post-submit errors. | Definite rejection is safely retryable; an unknown post-submit outcome never sends a second request and remains in reconciliation. |
-| `loop-cip103-adapter.test.ts` (7) | Native Loop capabilities, Devnet mapping, stale-session reset/reconnect, wrong-network rejection, unrestricted `ledger-end`, one-step `prepareExecuteAndWait`, and a wallet-side prepare failure. | Clears only `loop_connect` and `partylayer_active_session`, retries once with a fresh Loop ticket, never accepts a wrong-network session, and identifies preparation as the failing phase. |
+| `loop-cip103-adapter.test.ts` (8) | Native Loop capabilities, Devnet mapping, stale-session reset/reconnect, SDK reuse after explicit disconnect, wrong-network rejection, unrestricted `ledger-end`, one-step `prepareExecuteAndWait`, and a wallet-side prepare failure. | Initializes the Loop SDK once per page/network, clears only `loop_connect` and `partylayer_active_session`, reconnects through the same valid CIP-103 provider, never accepts a wrong-network session, and identifies preparation as the failing phase. |
 | `vala-cip103-adapter.test.ts` (1) | A stored Vala session returns `isConnected: false`, with and without a wallet reason. | Preserves the vendor reason and supplies actionable reconnect copy when Vala omits it. |
 | `vala-popup-guard.test.ts` (4) | Safe approval navigation, cross-origin rejection, pending `about:blank` cleanup, prepare timeout, and unmodified polling timeout. | Vala can navigate only to its configured HTTPS origin; stalled preparation closes the blank popup and returns a terminal error. |
 | `party-layer-provider.test.ts` (2) | Object with `request`, `on`, and `removeListener`. Listing wallets on the beta channel. | Accepts a CIP-0103 provider surface and rejects incomplete objects. Announced extensions stay in the list beside the beta catalog. |

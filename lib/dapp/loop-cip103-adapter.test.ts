@@ -133,11 +133,15 @@ test("Loop CIP-0103 adapter connects through the native provider", async (t) => 
 test("Loop CIP-0103 adapter rejects a wallet on another network after a fresh retry", async (t) => {
   useBrowserEnvironment(t);
   const initCalls: Array<Parameters<typeof loop.init>[0]> = [];
+  let connectCalls = 0;
   const provider = new Cip103Provider({
-    connect: async () => ({
-      isConnected: true,
-      isNetworkConnected: true,
-    }),
+    connect: async () => {
+      connectCalls += 1;
+      return {
+        isConnected: true,
+        isNetworkConnected: true,
+      };
+    },
     getPrimaryAccount: async () => ({ ...account, networkId: "canton:mainnet" }),
     getActiveNetwork: async () => ({ networkId: "canton:mainnet" }),
   });
@@ -152,7 +156,8 @@ test("Loop CIP-0103 adapter rejects a wallet on another network after a fresh re
   );
 
   assert.equal(initCalls[0]?.network, "devnet");
-  assert.equal(initCalls.length, 2);
+  assert.equal(initCalls.length, 1);
+  assert.equal(connectCalls, 2);
 });
 
 test("Loop CIP-0103 adapter clears stale sessions and reconnects once", async (t) => {
@@ -179,6 +184,40 @@ test("Loop CIP-0103 adapter clears stale sessions and reconnects once", async (t
   const result = await adapter.connect(context);
 
   assert.equal(result.partyId, account.partyId);
+  assert.deepEqual([...storedKeys], []);
+});
+
+test("Loop CIP-0103 adapter reuses one SDK initialization after disconnect", async (t) => {
+  const storedKeys = useBrowserStorage(t);
+  const initCalls: Array<Parameters<typeof loop.init>[0]> = [];
+  let connectCalls = 0;
+  let disconnectCalls = 0;
+  const provider = new Cip103Provider({
+    connect: async () => {
+      if (initCalls.length > 1) {
+        throw new Error(
+          "Loop was reinitialized; reload before using this provider",
+        );
+      }
+      connectCalls += 1;
+      return { isConnected: true, isNetworkConnected: true };
+    },
+    disconnect: async () => {
+      disconnectCalls += 1;
+      return null;
+    },
+    getPrimaryAccount: async () => account,
+    getActiveNetwork: async () => ({ networkId: account.networkId }),
+  });
+  const adapter = createAdapter(provider, initCalls);
+
+  await adapter.connect(context);
+  await adapter.disconnect(context, session);
+  await adapter.connect(context);
+
+  assert.equal(initCalls.length, 1);
+  assert.equal(connectCalls, 2);
+  assert.equal(disconnectCalls, 1);
   assert.deepEqual([...storedKeys], []);
 });
 

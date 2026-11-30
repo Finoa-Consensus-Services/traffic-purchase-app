@@ -109,6 +109,7 @@ export class LoopCip103Adapter implements WalletAdapter {
   readonly name = "5N Loop";
 
   private provider: Cip103Provider | null = null;
+  private initializedNetwork: LoopNetwork | null = null;
 
   constructor(private readonly client: LoopClient = loop) {}
 
@@ -271,14 +272,22 @@ export class LoopCip103Adapter implements WalletAdapter {
       throw new Error("Loop wallet requires a browser environment.");
     }
 
-    this.client.init({
-      appName: ctx.appName,
-      network: toLoopNetwork(network),
-      options: {
-        openMode: "popup",
-        requestSigningMode: "popup",
-      },
-    });
+    const loopNetwork = toLoopNetwork(network);
+    if (this.initializedNetwork === null) {
+      this.client.init({
+        appName: ctx.appName,
+        network: loopNetwork,
+        options: {
+          openMode: "popup",
+          requestSigningMode: "popup",
+        },
+      });
+      this.initializedNetwork = loopNetwork;
+    } else if (this.initializedNetwork !== loopNetwork) {
+      throw new Error(
+        `Loop was initialized for ${this.initializedNetwork}; reload before connecting to ${loopNetwork}.`,
+      );
+    }
     this.provider = this.client.getCip103Provider(
       connectTimeoutMs === undefined ? undefined : { connectTimeoutMs },
     );
