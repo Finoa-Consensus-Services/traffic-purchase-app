@@ -53,6 +53,9 @@ docker run --rm -p 3000:3000 --env-file .env.local traffic-purchase-app
 
 - [docs/test-cases.md](docs/test-cases.md) — unit, API route, and Playwright E2E test catalog
 - [docs/threat-model.md](docs/threat-model.md) — threat model and controls
+- [SECURITY.md](SECURITY.md) — how to report a vulnerability
+
+Dependency updates are opened by [Dependabot](.github/dependabot.yml) for npm, GitHub Actions, and the Dockerfile.
 
 ## License
 
