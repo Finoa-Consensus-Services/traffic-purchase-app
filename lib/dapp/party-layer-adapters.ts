@@ -1,10 +1,18 @@
-import type { WalletAdapter } from "@partylayer/core";
+import type {
+  OfficialAdapterFactory,
+  WalletAdapter,
+} from "@partylayer/core";
 import { LoopCip103Adapter } from "@/lib/dapp/loop-cip103-adapter";
+import { partyLayerValaAdapterFactory } from "@/lib/dapp/partylayer-vala-adapter";
 
 /**
- * Override only Loop. Vala must stay registry-managed so PartyLayer loads the
- * official adapter and preserves its approval popup lifecycle.
+ * Loop uses its native CIP-0103 provider. Vala keeps its official adapter and
+ * popup lifecycle with a narrow PartyLayer connect-response compatibility shim.
  */
-export const buildPartyLayerAdditionalAdapters = (): WalletAdapter[] => [
+export const buildPartyLayerAdditionalAdapters = (): (
+  | WalletAdapter
+  | OfficialAdapterFactory
+)[] => [
   new LoopCip103Adapter(),
+  partyLayerValaAdapterFactory,
 ];
