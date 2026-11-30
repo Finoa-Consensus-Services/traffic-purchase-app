@@ -169,12 +169,7 @@ test("PartyLayer connect buys traffic and keeps the current wallet list collapse
 test("opening PartyLayer during a wallet switch clears the stale chooser", async ({ page }) => {
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   await quoteOneMegabyte(page);
-  const dialog = await openWalletDialog(page);
-  await dialog.getByRole("button", { name: "Connect Wallet", exact: true }).click();
-  const partyLayer = page.getByRole("dialog", { name: "Connect Wallet", exact: true });
-  await partyLayer.getByRole("button", { name: "Playwright wallet" }).click();
-  await expect(page.locator("header").getByRole("button", { name: /alice::1220/ })).toBeVisible();
-  await expect(partyLayer).toBeHidden();
+  await connectWallet(page);
 
   const connectedDialog = await openConnectedWalletDialog(page);
   await connectedDialog.getByRole("button", { name: "Switch wallet" }).click();
