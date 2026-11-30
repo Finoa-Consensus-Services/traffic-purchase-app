@@ -3,9 +3,8 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { PartyLayerLocaleProvider, PartyLayerProvider, ThemeProvider } from "@partylayer/react";
 import { createPartyLayer, type PartyLayerClient } from "@partylayer/sdk";
-import { LoopCip103Adapter } from "@/lib/dapp/loop-cip103-adapter";
+import { buildPartyLayerAdditionalAdapters } from "@/lib/dapp/party-layer-adapters";
 import { includeAnnouncedWallets } from "@/lib/dapp/party-layer-provider";
-import { guardedValaAdapterFactory } from "@/lib/dapp/vala-cip103-adapter";
 
 export function PartyLayerShell({
   children,
@@ -19,7 +18,7 @@ export function PartyLayerShell({
       deferInitialization: true,
       network: "devnet",
       channel: "beta",
-      additionalAdapters: [new LoopCip103Adapter(), guardedValaAdapterFactory],
+      additionalAdapters: buildPartyLayerAdditionalAdapters(),
       app: {
         name: "Traffic purchase",
         origin: typeof window !== "undefined" ? window.location.origin : undefined,
