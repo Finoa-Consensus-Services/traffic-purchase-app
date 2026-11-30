@@ -52,3 +52,25 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t traffic-purchase-app .
+      - name: Start container
+        run: docker run -d --name traffic-purchase-app -p 3000:3000 traffic-purchase-app
+      - name: Check health
+        run: |
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS http://127.0.0.1:3000/api/health | grep -q '"ok":true'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs traffic-purchase-app
+          exit 1
+      - name: Stop container
+        if: always()
+        run: docker rm -f traffic-purchase-app
