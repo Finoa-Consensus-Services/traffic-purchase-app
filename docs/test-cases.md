@@ -6,7 +6,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 | Suite | Command | Runner | Files | Test Cases | Runs in CI |
 | --- | --- | --- | ---: | ---: | --- |
-| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 62 | 223 | Yes (every push / PR) |
+| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 63 | 226 | Yes (every push / PR) |
 | Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 36 | Yes (every push / PR) |
 
 ---
@@ -69,7 +69,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 2. Unit Tests — Wallet / CIP-0103 dApp Layer (`lib/dapp/*.test.ts` — 45 cases)
+## 2. Unit Tests — Wallet / CIP-0103 dApp Layer (`lib/dapp/*.test.ts` — 48 cases)
 
 | File | Scenarios Covered | Expected Result |
 | --- | --- | --- |
@@ -85,6 +85,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | `party-layer-receipt.test.ts` (3) | A submitted PartyLayer receipt that carries an update id, a Vala result nested under `tx.payload`, and a rejected status. | Reads the ledger update from PartyLayer's own receipt and ignores a rejected status. |
 | `ledger-response.test.ts` (4) | Direct ledger-end offset, PartyLayer `response` JSON envelope, active-contract rows inside that envelope, and a payload with no offset. | Balance and contract reads use the same ledger object whether the wallet returns it directly or inside PartyLayer's response string. |
 | `saved-wallets.test.ts` (4) | Store and reload a wallet URL, replace the same URL including a trailing slash, drop invalid entries and broken JSON, remove one saved wallet. | User-added wallets persist in `localStorage` under `traffic-purchase-saved-wallets` and can be removed without affecting the rest of the list. |
+| `remote-presets.test.ts` (3) | Devnet built-in gateways, an empty mainnet list, and a repeated URL. | Devnet lists Walley and Vala and not Cauri. Mainnet lists none. A repeated URL keeps the built-in entry and still adds a new one. |
 
 ---
 

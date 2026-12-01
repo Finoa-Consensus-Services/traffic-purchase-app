@@ -1,10 +1,12 @@
 import { RemoteAdapter, WalletConnectAdapter } from "@canton-network/dapp-sdk";
 import type { ProviderAdapter } from "@canton-network/core-wallet-discovery";
+import {
+  remotePresetsForNetwork,
+  type WalletPreset,
+} from "@/lib/dapp/remote-presets";
 
-export type WalletPreset = {
-  label: string;
-  dappApiUrl: string;
-};
+export type { WalletPreset } from "@/lib/dapp/remote-presets";
+export { DEVNET_REMOTE_PRESETS } from "@/lib/dapp/remote-presets";
 
 function parsePresets(raw: string | undefined): WalletPreset[] {
   if (!raw?.trim()) {
@@ -46,7 +48,7 @@ export function walletConnectProjectIdFromEnv(): string | undefined {
 }
 
 /** Additional CIP-0103 adapters registered at SDK init (remote URLs, optional WC). */
-export function buildAdditionalAdapters(appOrigin: string): ProviderAdapter[] {
+export function buildAdditionalAdapters(appOrigin: string, devnet = false): ProviderAdapter[] {
   const adapters: ProviderAdapter[] = [];
   const seen = new Set<string>();
 
@@ -62,7 +64,7 @@ export function buildAdditionalAdapters(appOrigin: string): ProviderAdapter[] {
     );
   }
 
-  for (const preset of walletPresetsFromEnv()) {
+  for (const preset of remotePresetsForNetwork(devnet, walletPresetsFromEnv())) {
     const url = preset.dappApiUrl.trim();
     if (!url || seen.has(url)) {
       continue;
@@ -72,6 +74,7 @@ export function buildAdditionalAdapters(appOrigin: string): ProviderAdapter[] {
       new RemoteAdapter({
         name: preset.label,
         rpcUrl: url,
+        icon: preset.icon,
         description: "Configured remote wallet (CIP-0103 async)",
       }),
     );

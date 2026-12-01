@@ -313,7 +313,7 @@ export function DappProvider({
     let cancelled = false;
     async function boot() {
       try {
-        const adapters = buildAdditionalAdapters(appOrigin);
+        const adapters = buildAdditionalAdapters(appOrigin, partyLayerEnabled);
         const knownUrls = new Set(
           adapters.flatMap((adapter) => {
             if (!(adapter instanceof RemoteAdapter)) return [];
@@ -373,7 +373,7 @@ export function DappProvider({
       discoveryRef.current = null;
       clientRef.current = null;
     };
-  }, [appOrigin, bindSession, detachProviderListeners, refreshStatus, syncWallets]);
+  }, [appOrigin, bindSession, detachProviderListeners, partyLayerEnabled, refreshStatus, syncWallets]);
 
   const connectWallet = useCallback(
     async (providerId: string): Promise<ConnectWalletResult> => {

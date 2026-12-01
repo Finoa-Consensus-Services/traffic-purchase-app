@@ -930,28 +930,28 @@ test("an added wallet stays after reload and can be removed", async ({ page }) =
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   const dialog = await openLegacyWallets(page);
   await dialog.getByRole("button", { name: "Add a wallet" }).click();
-  await dialog.getByLabel("Wallet label").fill("Vala");
-  await dialog.getByLabel("Wallet API URL").fill("https://dev.vala-wallet.cc/api/dapp/v1");
+  await dialog.getByLabel("Wallet label").fill("Custom");
+  await dialog.getByLabel("Wallet API URL").fill("https://wallet.example/api/dapp/v1");
   await dialog.getByRole("button", { name: "Add wallet" }).click();
-  const valaName = /^Vala\s+https:\/\/dev\.vala-wallet\.cc\/api\/dapp\/v1$/;
-  await expect(dialog.getByRole("button", { name: valaName })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Remove Vala" })).toBeVisible();
+  const customName = /^Custom\s+https:\/\/wallet\.example\/api\/dapp\/v1$/;
+  await expect(dialog.getByRole("button", { name: customName })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Remove Custom" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Remove Playwright wallet" })).toHaveCount(0);
 
   await page.reload();
   await expect(page.getByRole("button", { name: "Find" })).toBeEnabled();
   const reopened = await openLegacyWallets(page);
-  await expect(reopened.getByRole("button", { name: valaName })).toBeVisible();
-  await expect(reopened.getByText("https://dev.vala-wallet.cc/api/dapp/v1")).toBeVisible();
+  await expect(reopened.getByRole("button", { name: customName })).toBeVisible();
+  await expect(reopened.getByText("https://wallet.example/api/dapp/v1")).toBeVisible();
 
-  await reopened.getByRole("button", { name: "Remove Vala" }).click();
-  await expect(reopened.getByRole("button", { name: /Vala/ })).toHaveCount(0);
+  await reopened.getByRole("button", { name: "Remove Custom" }).click();
+  await expect(reopened.getByRole("button", { name: /Custom/ })).toHaveCount(0);
 
   await page.reload();
   await expect(page.getByRole("button", { name: "Find" })).toBeEnabled();
   const cleared = await openLegacyWallets(page);
   await expect(cleared.getByRole("button", { name: "Playwright wallet" })).toBeVisible();
-  await expect(cleared.getByRole("button", { name: /Vala/ })).toHaveCount(0);
+  await expect(cleared.getByRole("button", { name: /Custom/ })).toHaveCount(0);
 });
 
 test("a saved validator stays after reload, can be renamed, reused, and removed", async ({
