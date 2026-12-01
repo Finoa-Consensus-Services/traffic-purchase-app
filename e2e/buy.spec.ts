@@ -132,6 +132,22 @@ test("approved purchase credits traffic", async ({ page }) => {
   );
   expect(JSON.stringify(prepared)).toContain("AmuletRules_BuyMemberTraffic");
 
+  await expect(main(page).getByText("Traffic balance")).toBeVisible();
+  await page.route("**/api/lookup", async (route) => {
+    await route.fulfill({
+      json: {
+        ok: true,
+        members: [
+          {
+            ...memberFixture(MEMBER_ID, 2_000_000),
+            totalPurchased: 1_000_000,
+          },
+        ],
+      },
+    });
+  });
+  await expect(main(page).getByText("2,000,000 bytes").first()).toBeVisible();
+
   await page.route("**/api/lookup", async (route) => {
     await route.fulfill({
       json: {

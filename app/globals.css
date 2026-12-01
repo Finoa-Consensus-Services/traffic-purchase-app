@@ -130,6 +130,24 @@ dialog.vt-dialog::backdrop {
   animation: cc-reveal 0.55s ease-out;
 }
 
+.cc-pending {
+  filter: blur(7px);
+  opacity: 0.35;
+  animation: cc-pending 1.1s ease-in-out infinite;
+}
+
+@keyframes cc-pending {
+  0%,
+  100% {
+    filter: blur(7px);
+    opacity: 0.35;
+  }
+  50% {
+    filter: blur(4px);
+    opacity: 0.55;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { formatCc, formatGroupedAmount, formatUsd, parseAmount } from "@/lib/amount-format";
 import {
@@ -306,6 +307,104 @@ export function BuyWizard() {
   }, [quote, requestedBytes]);
   const payCc = amountQuote?.cc ?? 0;
   const payUsd = amountQuote?.usd ?? 0;
+  const [creditedTraffic, setCreditedTraffic] = useState<{
+    shown: number;
+    confirmed: boolean;
+    reveal: number;
+  } | null>(null);
+  const trafficBaselineRef = useRef<{
+    memberId: string;
+    available: number;
+    limit: number;
+    bought: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (step !== "complete" || !selectedMemberId || !amountQuote) {
+      if (step !== "complete") {
+        trafficBaselineRef.current = null;
+        setCreditedTraffic(null);
+      }
+      return;
+    }
+    const current = members.find((member) => member.memberId === selectedMemberId);
+    if (
+      !trafficBaselineRef.current ||
+      trafficBaselineRef.current.memberId !== selectedMemberId ||
+      trafficBaselineRef.current.bought !== amountQuote.bytes
+    ) {
+      trafficBaselineRef.current = {
+        memberId: selectedMemberId,
+        available: current?.availableBytes ?? 0,
+        limit: current?.totalLimit ?? 0,
+        bought: amountQuote.bytes,
+      };
+      setCreditedTraffic({
+        shown: current?.availableBytes ?? 0,
+        confirmed: false,
+        reveal: 0,
+      });
+    }
+    const baseline = trafficBaselineRef.current;
+    let cancelled = false;
+    let timer = 0;
+    const deadline = Date.now() + 90_000;
+
+    const apply = (member: MemberTraffic, confirmed: boolean) => {
+      setMembers((rows) =>
+        rows.map((row) => (row.memberId === member.memberId ? member : row)),
+      );
+      setCreditedTraffic((previous) => ({
+        shown: member.availableBytes,
+        confirmed,
+        reveal: confirmed ? (previous?.reveal ?? 0) + 1 : 0,
+      }));
+    };
+
+    const poll = async () => {
+      try {
+        const response = await fetch("/api/lookup", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ query: baseline.memberId, domainId }),
+        });
+        if (cancelled) return;
+        if (response.ok) {
+          const body = (await response.json()) as
+            | { ok: true; members: MemberTraffic[] }
+            | { ok?: false };
+          if ("ok" in body && body.ok) {
+            const member =
+              body.members.find((row) => row.memberId === baseline.memberId) ??
+              body.members[0];
+            if (member) {
+              const confirmed =
+                member.availableBytes >= baseline.available + baseline.bought ||
+                member.totalLimit >= baseline.limit + baseline.bought;
+              if (confirmed || Date.now() >= deadline) {
+                apply(member, true);
+                return;
+              }
+            }
+          }
+        }
+      } catch {
+        if (cancelled) return;
+      }
+      if (cancelled || Date.now() >= deadline) return;
+      timer = window.setTimeout(() => {
+        void poll();
+      }, 2_000);
+    };
+
+    void poll();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // The baseline is the lookup already on screen. Later reads must not reset it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [amountQuote?.bytes, domainId, selectedMemberId, step]);
   const nowMs = useMemo(() => Date.now() + serverOffsetMs, [clockTick, serverOffsetMs]);
   const clock = quote ? quoteClock(quote.validUntil, nowMs) : null;
   const roundContractId = quote?.round?.contractId ?? null;
@@ -1403,8 +1502,20 @@ export function BuyWizard() {
                 <ReviewRow label="Traffic" value={formatBytes(amountQuote.bytes)} />
                 <ReviewRow label="CC removed" value={formatCc(payCc)} />
                 <ReviewRow
-                  label="Balance"
-                  value={purchase.totalCc !== null ? formatCc(purchase.totalCc) : "—"}
+                  label="Traffic balance"
+                  value={
+                    <span
+                      key={creditedTraffic?.reveal ?? 0}
+                      className={
+                        creditedTraffic?.confirmed
+                          ? "cc-reveal inline-block"
+                          : "cc-pending inline-block"
+                      }
+                      aria-busy={creditedTraffic?.confirmed ? undefined : true}
+                    >
+                      {formatBytes(creditedTraffic?.shown ?? selected.availableBytes)}
+                    </span>
+                  }
                 />
                 <ReviewRow
                   label={purchase.updateId ? "Update ID" : "Reference"}
@@ -1461,14 +1572,14 @@ function ReviewRow({
   estimate,
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   href?: string;
   mono?: boolean;
   emphasis?: boolean;
   estimate?: "tag" | "info";
 }) {
   return (
-    <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2">
+    <div className="grid grid-cols-[8.75rem_minmax(0,1fr)] gap-2">
       <dt className="text-ink-muted">{label}</dt>
       <dd
         className={`text-right font-bold ${mono ? "break-all font-mono font-medium" : estimate ? "flex flex-wrap items-baseline justify-end gap-x-1.5" : "break-all"} ${emphasis ? "text-lg" : ""}`}
