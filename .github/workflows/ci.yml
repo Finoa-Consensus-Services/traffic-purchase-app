@@ -74,3 +74,47 @@ jobs:
       - name: Stop container
         if: always()
         run: docker rm -f traffic-purchase-app
+      - name: Push image to GHCR
+        if: github.event_name == 'push'
+        env:
+          IMAGE: ghcr.io/finoa-consensus-services/traffic-purchase-app
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+        run: |
+          if [ -z "$GHCR_TOKEN" ] || [ -z "$GHCR_USERNAME" ]; then
+            echo "Repository secrets GHCR_USERNAME and GHCR_TOKEN are required. The organization blocks read and write workflow permissions, so GITHUB_TOKEN cannot publish packages."
+            exit 1
+          fi
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+          # Any branch, including main, publishes a TestNet tag.
+          # DevNet only accepts the bare commit SHA, which is pushed from main.
+          if [ "$GITHUB_REF_TYPE" = "branch" ]; then
+            safe=$(printf '%s' "$GITHUB_REF_NAME" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_.-]/-/g' | cut -c1-40)
+            docker tag traffic-purchase-app "$IMAGE:branch-${safe}-$GITHUB_SHA"
+            docker push "$IMAGE:branch-${safe}-$GITHUB_SHA"
+          fi
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            docker tag traffic-purchase-app "$IMAGE:$GITHUB_SHA"
+            docker push "$IMAGE:$GITHUB_SHA"
+            docker tag traffic-purchase-app "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
+          # MainNet accepts vX.Y.Z only when that commit is already on main.
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            case "$GITHUB_REF_NAME" in
+              v*) ;;
+              *) exit 0 ;;
+            esac
+            status=$(curl -fsS \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" \
+              | jq -r .status)
+            if [ "$status" != "behind" ] && [ "$status" != "identical" ]; then
+              echo "Tag ${GITHUB_REF_NAME} is not on main. MainNet image was not published."
+              exit 0
+            fi
+            docker tag traffic-purchase-app "$IMAGE:$GITHUB_REF_NAME"
+            docker push "$IMAGE:$GITHUB_REF_NAME"
+          fi

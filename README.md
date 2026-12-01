@@ -49,6 +49,8 @@ docker build -t traffic-purchase-app .
 docker run --rm -p 3000:3000 --env-file .env.local traffic-purchase-app
 ```
 
+The container image is published to `ghcr.io/finoa-consensus-services/traffic-purchase-app`. Actions logs in with the repository secrets `GHCR_USERNAME` and `GHCR_TOKEN`. A push to `main` publishes the commit SHA and `latest` for DevNet. A `vX.Y.Z` tag publishes that version for MainNet only when the tagged commit is on `main`. A push to any branch publishes `branch-<name>-<sha>` for TestNet. The Helm chart and the Argo CD application manifests are in the separate `fcs-deployment-manifests` repository. The Argo CD installation stays in `iac-k8s-helm-deploy`.
+
 ## Docs
 
 - [docs/test-cases.md](docs/test-cases.md) — unit, API route, and Playwright E2E test catalog
