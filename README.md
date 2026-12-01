@@ -49,7 +49,7 @@ docker build -t traffic-purchase-app .
 docker run --rm -p 3000:3000 --env-file .env.local traffic-purchase-app
 ```
 
-The container image is published to `ghcr.io/finoa-consensus-services/traffic-purchase-app`. A push to `main` publishes the commit SHA and `latest` for DevNet. A `vX.Y.Z` tag publishes that version for MainNet only when the tagged commit is on `main`. A push to any branch publishes `branch-<name>-<sha>` for TestNet. The Helm chart is in the separate `fcs-deployment-manifests` repository. Argo CD configuration is in `iac-k8s-helm-deploy`.
+The container image is published to `ghcr.io/finoa-consensus-services/traffic-purchase-app`. A push to `main` publishes the commit SHA and `latest` for DevNet. A `vX.Y.Z` tag publishes that version for MainNet only when the tagged commit is on `main`. A push to any branch publishes `branch-<name>-<sha>` for TestNet. The Helm chart and the Argo CD application manifests are in the separate `fcs-deployment-manifests` repository. The Argo CD installation stays in `iac-k8s-helm-deploy`.
 
 ## Docs
 

@@ -80,8 +80,14 @@ jobs:
         env:
           IMAGE: ghcr.io/finoa-consensus-services/traffic-purchase-app
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
         run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if [ -z "$GHCR_TOKEN" ] || [ -z "$GHCR_USERNAME" ]; then
+            echo "Repository secrets GHCR_USERNAME and GHCR_TOKEN are required. The organization blocks read and write workflow permissions, so GITHUB_TOKEN cannot publish packages."
+            exit 1
+          fi
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
           # Any branch, including main, publishes a TestNet tag.
           # DevNet only accepts the bare commit SHA, which is pushed from main.
           if [ "$GITHUB_REF_TYPE" = "branch" ]; then
