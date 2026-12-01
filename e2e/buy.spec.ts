@@ -133,7 +133,7 @@ test("approved purchase credits traffic", async ({ page }) => {
   expect(JSON.stringify(prepared)).toContain("AmuletRules_BuyMemberTraffic");
 
   await page.getByRole("button", { name: "Buy again" }).click();
-  await expect(page.getByRole("heading", { name: "Validator" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Validator", exact: true })).toBeVisible();
 });
 
 test("header actions and progress rail make navigation explicit and safe", async ({
@@ -160,7 +160,7 @@ test("header actions and progress rail make navigation explicit and safe", async
   await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
 
   await progress.getByRole("tab", { name: "Go to Validator step" }).click();
-  await expect(page.getByRole("heading", { name: "Validator" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Validator", exact: true })).toBeVisible();
   await expect(progress.getByRole("tab", { name: "Go to Review step" })).toBeEnabled();
   await progress.getByRole("tab", { name: "Go to Review step" }).click();
   await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
