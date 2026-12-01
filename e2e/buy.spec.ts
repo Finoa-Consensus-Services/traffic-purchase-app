@@ -143,7 +143,7 @@ test("header actions and progress rail make navigation explicit and safe", async
 
   await expect(page.locator("header").getByRole("link", { name: "Back to home" })).toHaveAttribute(
     "href",
-    "/",
+    "https://devnet.trafficpurchase.cc/",
   );
   const progress = page.getByRole("tablist", { name: "Purchase progress" });
   await expect(progress.getByRole("tab", { name: "Go to Validator step" })).toBeEnabled();
@@ -164,6 +164,38 @@ test("header actions and progress rail make navigation explicit and safe", async
   await expect(progress.getByRole("tab", { name: "Go to Review step" })).toBeEnabled();
   await progress.getByRole("tab", { name: "Go to Review step" }).click();
   await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
+});
+
+test("the selected validator stage fits a laptop viewport without page scrolling", async ({
+  page,
+}) => {
+  const longMemberId =
+    "PAR::FCS-3::12200fd97276bb4961282ac1452fba42dc15d2a9a42d0141572163b4cb75801f3d63";
+  await page.setViewportSize({ width: 1512, height: 820 });
+  await openBuy(page, [memberFixture(longMemberId)]);
+  await findValidator(page, longMemberId);
+  await expect(main(page).getByText("One validator found.")).toBeVisible();
+
+  const dimensions = await page.evaluate(() => {
+    const bounds = (selector: string) => {
+      const element = document.querySelector(selector);
+      if (!element) return null;
+      const rect = element.getBoundingClientRect();
+      return { bottom: rect.bottom, height: rect.height, top: rect.top };
+    };
+    return {
+      footer: bounds("footer"),
+      header: bounds("header"),
+      innerHeight: window.innerHeight,
+      main: bounds("main"),
+      panel: bounds('[role="tabpanel"]'),
+      scrollHeight: document.documentElement.scrollHeight,
+    };
+  });
+  expect(
+    dimensions.scrollHeight,
+    JSON.stringify(dimensions),
+  ).toBeLessThanOrEqual(dimensions.innerHeight);
 });
 
 test("rejected signature returns to a declined screen", async ({ page }) => {

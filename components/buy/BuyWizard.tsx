@@ -631,14 +631,14 @@ export function BuyWizard() {
         Skip to content
       </a>
       <header className="sticky top-[calc(var(--banner-h,0px)+1rem)] z-30 mx-auto flex w-full max-w-2xl items-center justify-between gap-3 rounded-full border border-white/80 bg-white/80 py-3 pr-3 pl-5 bar-shadow backdrop-blur-md">
-        <Link
-          href="/"
+        <a
+          href="https://devnet.trafficpurchase.cc/"
           aria-label="Back to home"
           className="inline-flex h-12 shrink-0 items-center gap-2 rounded-full font-bold tracking-tight text-primary no-underline hover:text-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           <span aria-hidden="true">←</span>
           <span>Home</span>
-        </Link>
+        </a>
         <div className="flex min-w-0 items-center gap-2">
           {connected && purchase.totalCc !== null ? (
             <p className="shrink-0 text-sm font-bold tracking-tight text-primary">{formatCc(purchase.totalCc)}</p>
@@ -673,7 +673,10 @@ export function BuyWizard() {
         </div>
       </header>
 
-      <main id="main" className="relative mx-auto mt-6 mb-10 w-full max-w-2xl">
+      <main
+        id="main"
+        className={`relative mx-auto mt-6 w-full max-w-2xl ${step === "target" ? "mb-5" : "mb-10"}`}
+      >
         <ol
           className="mb-4 flex items-center justify-between gap-2 px-1 min-[1100px]:absolute min-[1100px]:top-2 min-[1100px]:right-[calc(100%+1.5rem)] min-[1100px]:mb-0 min-[1100px]:w-max min-[1100px]:flex-col min-[1100px]:items-start min-[1100px]:px-0"
           aria-label="Purchase progress"
@@ -699,7 +702,7 @@ export function BuyWizard() {
                   aria-selected={state === "current"}
                   disabled={!enabled}
                   tabIndex={state === "current" ? 0 : -1}
-                  className={`flex h-12 items-center gap-2 rounded-full text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default ${state === "done" ? "text-accent-strong" : state === "current" ? "text-primary" : "text-ink-muted"} ${enabled && state !== "current" ? "hover:text-primary" : ""}`}
+                  className={`flex h-12 items-center gap-2 rounded-full text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default ${state === "done" ? "text-accent-strong" : state === "current" ? "text-primary" : "text-ink-muted"} ${enabled && state !== "current" ? "cursor-pointer hover:text-primary" : ""}`}
                   onClick={() => navigateToRailStep(item)}
                   onKeyDown={(event) => handleRailKeyDown(event, item)}
                 >
@@ -718,14 +721,14 @@ export function BuyWizard() {
           id="purchase-step-panel"
           role="tabpanel"
           aria-labelledby={`purchase-tab-${railStep}`}
-          className="rounded-xl border border-white/70 bg-surface p-6 panel-shadow"
+          className={`rounded-xl border border-white/70 bg-surface panel-shadow ${step === "target" ? "p-5" : "p-6"}`}
         >
           {step !== "target" && !quote && !quoteError ? (
             <p className="text-sm text-ink-muted">Reading the network quote…</p>
           ) : null}
           {step === "target" ? (
             <form
-              className="grid gap-6"
+              className="grid gap-4"
               onSubmit={(event) => {
                 event.preventDefault();
                 void onLookup();
@@ -740,7 +743,7 @@ export function BuyWizard() {
                   <NetworkMenu value={domainId} options={networks} onChange={onNetworkChange} />
                 </div>
               ) : null}
-              <div className="grid gap-2">
+              <div className="grid gap-1.5">
                 <label className="text-sm font-bold" htmlFor="validator-query">
                   Validator ID or account
                 </label>
@@ -783,11 +786,11 @@ export function BuyWizard() {
                 {lookupError ? <p className="text-sm text-danger">{uiErrorName(lookupError)}</p> : null}
                 {lookupMessage ? <p className="text-sm text-ink-muted">{lookupMessage}</p> : null}
               </div>
-              <div className="grid gap-3" role="radiogroup" aria-label="Matching validators">
+              <div className="grid gap-2" role="radiogroup" aria-label="Matching validators">
                 {members.map((member) => (
                   <label
                     key={member.memberId}
-                    className={`grid cursor-pointer grid-cols-[auto_1fr] gap-x-2 rounded-lg border p-4 ${member.memberId === selectedMemberId ? "border-accent-strong bg-accent-soft" : "border-line bg-surface"}`}
+                    className={`grid cursor-pointer grid-cols-[auto_1fr] gap-x-2 rounded-lg border p-3 ${member.memberId === selectedMemberId ? "border-accent-strong bg-accent-soft" : "border-line bg-surface"}`}
                   >
                     <input
                       className="mt-1 size-[18px] accent-primary"
@@ -807,7 +810,7 @@ export function BuyWizard() {
                 ))}
               </div>
               {selected ? (
-                <div className="grid gap-2 rounded-md bg-surface-sunken p-4">
+                <div className="grid gap-1.5 rounded-md bg-surface-sunken p-3">
                   <p className="font-mono text-sm text-ink-muted">{selected.memberId}</p>
                   <div className="grid grid-cols-2 gap-3">
                     <div>

@@ -67,7 +67,7 @@
 }
 
 .app-wash {
-  min-height: 100vh;
+  min-height: calc(100dvh - var(--banner-h, 0px));
   background:
     radial-gradient(820px 380px at 100% -10%, rgb(37 99 235 / 0.16), transparent 60%),
     radial-gradient(640px 320px at -10% 0%, rgb(30 41 59 / 0.12), transparent 55%),
