@@ -185,7 +185,7 @@ test("a PartyLayer offset checkpoint is resumed until the command completion arr
   );
   assert.equal(resolved, UPDATE_ID);
   assert.deepEqual(begins, [6597800, 6597851]);
-  assert.ok(resources.every((resource) => resource.includes("stream_idle_timeout_ms=4000")));
+  assert.deepEqual(resources, ["/v2/commands/completions", "/v2/commands/completions"]);
 });
 
 test("resolveSubmittedUpdateId retries transient errors and returns null when exhausted", async () => {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import {
   Cip103Provider,
+  Cip103ProviderRpcError,
   loop,
   type Cip103JsPrepareSubmissionRequest,
   type Cip103LedgerApiRequest,
@@ -12,6 +13,7 @@ import {
   LoopCip103Adapter,
   PARTY_LAYER_SESSION_STORAGE_KEY,
 } from "@/lib/dapp/loop-cip103-adapter";
+import { resolveSubmittedUpdateId } from "@/lib/purchase/ledger-update-id";
 
 const account = {
   primary: true,
@@ -249,6 +251,51 @@ test("Loop CIP-0103 adapter forwards ledger-end without a legacy allowlist", asy
     resource: "/v2/state/ledger-end",
   });
   assert.equal(result.response, '{"offset":42}');
+});
+
+test("Loop completions lookup sends a plain resource its ledger proxy accepts", async (t) => {
+  useBrowserEnvironment(t);
+  const updateId = `1220${"ab".repeat(32)}`;
+  const resources: string[] = [];
+  const provider = new Cip103Provider({
+    connect: async () => ({
+      isConnected: true,
+      isNetworkConnected: true,
+    }),
+    getPrimaryAccount: async () => account,
+    getActiveNetwork: async () => ({ networkId: account.networkId }),
+    ledgerApi: async (request) => {
+      resources.push(request.resource);
+      if (request.resource.includes("?")) {
+        throw new Cip103ProviderRpcError(-32002, "Ledger access unavailable");
+      }
+      return [
+        {
+          completionResponse: {
+            Completion: {
+              value: { commandId: "traffic-purchase-42", updateId },
+            },
+          },
+        },
+      ];
+    },
+  });
+  const adapter = createAdapter(provider);
+  await connectAdapter(adapter);
+
+  const resolved = await resolveSubmittedUpdateId(
+    async (params) =>
+      JSON.parse((await adapter.ledgerApi(context, session, params)).response),
+    {
+      partyId: account.partyId,
+      commandOrSubmissionIds: ["traffic-purchase-42"],
+      beginExclusive: 10,
+      attempts: 1,
+    },
+  );
+
+  assert.equal(resolved, updateId);
+  assert.deepEqual(resources, ["/v2/commands/completions"]);
 });
 
 test("Loop CIP-0103 adapter signs, submits, and waits in one request", async (t) => {

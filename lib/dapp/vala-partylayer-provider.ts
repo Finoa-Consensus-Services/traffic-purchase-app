@@ -1,4 +1,8 @@
 import type { OfficialProvider } from "@partylayer/core";
+import {
+  COMPLETIONS_QUERY,
+  COMPLETIONS_RESOURCE,
+} from "@/lib/purchase/ledger-update-id";
 
 type ValaConnectionState = {
   readonly cancelled: boolean;
@@ -68,32 +72,21 @@ type LedgerArgs = {
 };
 
 /**
- * PartyLayer forwards `resource` and drops `query`. Vala reads `query` the same
- * way a direct CIP-0103 call does, so a completions request without it returns
- * only an offset checkpoint.
+ * PartyLayer drops `query` before the adapter sees it. Without the completions
+ * query, Vala answers with only an offset checkpoint, so restore the query a
+ * direct CIP-0103 call sends.
  */
 export function ledgerApiArgsForVala<T extends LedgerArgs>(args: T): T {
   if (args.method !== "ledgerApi" || !args.params || typeof args.params !== "object") {
     return args;
   }
   const params = args.params as { resource?: unknown; query?: unknown };
-  if (typeof params.resource !== "string" || !params.resource.includes("?")) return args;
-  const [resource, search] = params.resource.split("?", 2);
-  const query: Record<string, string> = {};
-  if (params.query && typeof params.query === "object") {
-    for (const [key, value] of Object.entries(params.query as Record<string, unknown>)) {
-      if (typeof value === "string") query[key] = value;
-    }
-  }
-  for (const [key, value] of new URLSearchParams(search)) {
-    query[key] = value;
-  }
+  if (params.resource !== COMPLETIONS_RESOURCE || params.query !== undefined) return args;
   return {
     ...args,
     params: {
       ...params,
-      resource,
-      query,
+      query: { ...COMPLETIONS_QUERY },
     },
   };
 }

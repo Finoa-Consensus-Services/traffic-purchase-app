@@ -63,9 +63,13 @@ function visit(node: unknown, wanted: Set<string>, depth: number): string | null
   return null;
 }
 
-/** PartyLayer forwards `resource` and drops `query`, so the idle timeout must live in the URL. */
-const COMPLETIONS_RESOURCE =
-  "/v2/commands/completions?limit=100&stream_idle_timeout_ms=4000";
+/** Loop's ledger proxy rejects a resource that carries a query string. */
+export const COMPLETIONS_RESOURCE = "/v2/commands/completions";
+
+export const COMPLETIONS_QUERY: Readonly<Record<string, string>> = {
+  limit: "100",
+  stream_idle_timeout_ms: "500",
+};
 
 function offsetNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -153,10 +157,7 @@ export async function resolveSubmittedUpdateId(
             parties: [input.partyId],
             beginExclusive,
           },
-          query: {
-            limit: "100",
-            stream_idle_timeout_ms: "4000",
-          },
+          query: { ...COMPLETIONS_QUERY },
         }),
       );
       const updateId = completionUpdateId(response, ids);

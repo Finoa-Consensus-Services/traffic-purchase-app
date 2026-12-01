@@ -27,7 +27,7 @@ test("restores the completions query PartyLayer drops before calling Vala", () =
       method: "ledgerApi",
       params: {
         requestMethod: "post",
-        resource: "/v2/commands/completions?limit=100&stream_idle_timeout_ms=4000",
+        resource: "/v2/commands/completions",
         body: { parties: ["alice::party"], beginExclusive: 10 },
       },
     }),
@@ -37,10 +37,57 @@ test("restores the completions query PartyLayer drops before calling Vala", () =
         requestMethod: "post",
         resource: "/v2/commands/completions",
         body: { parties: ["alice::party"], beginExclusive: 10 },
-        query: { limit: "100", stream_idle_timeout_ms: "4000" },
+        query: { limit: "100", stream_idle_timeout_ms: "500" },
       },
     },
   );
+});
+
+test("leaves other Vala ledger requests and explicit queries untouched", () => {
+  const ledgerEnd = {
+    method: "ledgerApi",
+    params: { requestMethod: "get", resource: "/v2/state/ledger-end" },
+  };
+  assert.equal(ledgerApiArgsForVala(ledgerEnd), ledgerEnd);
+  const explicit = {
+    method: "ledgerApi",
+    params: {
+      requestMethod: "post",
+      resource: "/v2/commands/completions",
+      query: { limit: "5" },
+    },
+  };
+  assert.equal(ledgerApiArgsForVala(explicit), explicit);
+});
+
+test("the Vala PartyLayer wrapper sends the completions query to the wallet", async () => {
+  const requests: unknown[] = [];
+  const provider = wrapValaProviderForPartyLayer({
+    request(args) {
+      requests.push(args);
+      return Promise.resolve([]);
+    },
+    on: () => undefined,
+    emit: () => false,
+    removeListener: () => undefined,
+  } as OfficialProvider);
+
+  await provider.request({
+    method: "ledgerApi",
+    params: { requestMethod: "post", resource: "/v2/commands/completions", body: {} },
+  });
+
+  assert.deepEqual(requests, [
+    {
+      method: "ledgerApi",
+      params: {
+        requestMethod: "post",
+        resource: "/v2/commands/completions",
+        body: {},
+        query: { limit: "100", stream_idle_timeout_ms: "500" },
+      },
+    },
+  ]);
 });
 
 test("accepts Vala's false connect acknowledgement for PartyLayer", async () => {
