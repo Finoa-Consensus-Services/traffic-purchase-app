@@ -49,6 +49,8 @@ docker build -t traffic-purchase-app .
 docker run --rm -p 3000:3000 --env-file .env.local traffic-purchase-app
 ```
 
+The container image is published to `ghcr.io/finoa-consensus-services/traffic-purchase-app`. The Helm chart is in the separate `traffic-purchase-deploy` repository. Argo CD configuration is in `iac-k8s-helm-deploy`.
+
 ## Docs
 
 - [docs/test-cases.md](docs/test-cases.md) — unit, API route, and Playwright E2E test catalog

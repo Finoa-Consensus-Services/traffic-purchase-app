@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   gitleaks:
@@ -74,3 +75,19 @@ jobs:
       - name: Stop container
         if: always()
         run: docker rm -f traffic-purchase-app
+      - name: Push image to GHCR
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          IMAGE: ghcr.io/finoa-consensus-services/traffic-purchase-app
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag traffic-purchase-app "${IMAGE}:${{ github.sha }}"
+          docker push "${IMAGE}:${{ github.sha }}"
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            docker tag traffic-purchase-app "${IMAGE}:latest"
+            docker push "${IMAGE}:latest"
+          fi
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            docker tag traffic-purchase-app "${IMAGE}:${{ github.ref_name }}"
+            docker push "${IMAGE}:${{ github.ref_name }}"
+          fi
