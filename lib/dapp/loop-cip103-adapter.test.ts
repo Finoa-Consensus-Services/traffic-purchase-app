@@ -187,7 +187,7 @@ test("Loop CIP-0103 adapter clears stale sessions and reconnects once", async (t
   assert.deepEqual([...storedKeys], []);
 });
 
-test("Loop CIP-0103 adapter reuses one SDK initialization after disconnect", async (t) => {
+test("Loop reconnects after PartyLayer resets when its adapter instance is retained", async (t) => {
   const storedKeys = useBrowserStorage(t);
   const initCalls: Array<Parameters<typeof loop.init>[0]> = [];
   let connectCalls = 0;

@@ -1,5 +1,4 @@
 .cursor/
-AGENTS.md
 
 docs/ask-qa.md
 *.code-workspace
@@ -18,3 +17,4 @@ graphify-out/**/*
 docs/*
 !docs/test-cases.md
 !docs/threat-model.md
+.gstack/

@@ -40,12 +40,18 @@ export function PartyLayerShell({
       setClientGeneration((generation) => generation + 1);
     });
   }, []);
+  // Loop's SDK owns one CIP-0103 provider per page. Reuse its adapter when the
+  // PartyLayer client resets so a disconnect does not reinitialize that singleton.
+  const additionalAdapters = useMemo(
+    () => buildPartyLayerAdditionalAdapters(),
+    [],
+  );
   const client = useMemo(() => {
     const created = createPartyLayer({
       deferInitialization: true,
       network: "devnet",
       channel: "beta",
-      additionalAdapters: buildPartyLayerAdditionalAdapters(),
+      additionalAdapters,
       app: {
         name: "Traffic purchase",
         origin: typeof window !== "undefined" ? window.location.origin : undefined,
@@ -53,7 +59,7 @@ export function PartyLayerShell({
       walletConnect: walletConnectProjectId ? { projectId: walletConnectProjectId } : undefined,
     });
     return includeAnnouncedWallets(created);
-  }, [clientGeneration, walletConnectProjectId]);
+  }, [additionalAdapters, clientGeneration, walletConnectProjectId]);
   const mountedClientRef = useRef<PartyLayerClient | null>(null);
 
   useEffect(() => {
