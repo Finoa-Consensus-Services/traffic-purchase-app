@@ -36,6 +36,7 @@ import { PathMenu } from "@/components/buy/PathMenu";
 import { CC_RATE_NOTE, EstimateTag, PriceEstimateInfo } from "@/components/buy/PriceEstimateInfo";
 import { AnimatedCc } from "@/components/buy/AnimatedCc";
 import { QuoteCountdown } from "@/components/buy/QuoteCountdown";
+import { SavedValidatorList } from "@/components/buy/SavedValidatorList";
 import { WalletDialog } from "@/components/buy/WalletDialog";
 import { lighthouseTransactionUrl } from "@/lib/lighthouse";
 import { isLedgerUpdateId } from "@/lib/purchase/ledger-update-id";
@@ -264,9 +265,6 @@ export function BuyWizard() {
     setLookingUp(true);
     setFurthestRailIndex(0);
     setLookupError(null);
-    setLookupMessage("");
-    setMembers([]);
-    setSelectedMemberId(null);
     setAgreed(false);
     setJurisdictionConfirmed(false);
     try {
@@ -291,6 +289,9 @@ export function BuyWizard() {
             : "No validator found.",
       );
     } catch (error) {
+      setMembers([]);
+      setSelectedMemberId(null);
+      setLookupMessage("");
       setLookupError(error instanceof Error ? error.message : "Lookup failed");
     } finally {
       setLookingUp(false);
@@ -661,6 +662,7 @@ export function BuyWizard() {
   }
 
   function useSavedValidator(memberId: string) {
+    setStep("target");
     setLookupQuery(memberId);
     void onLookup(memberId);
   }
@@ -792,16 +794,9 @@ export function BuyWizard() {
                   <NetworkMenu value={domainId} options={networks} onChange={onNetworkChange} />
                 </div>
               ) : null}
-              <SavedValidatorList
-                saved={savedValidators}
-                disabled={lookingUp}
-                onUse={useSavedValidator}
-                onRename={handleRenameSaved}
-                onRemove={handleForgetSaved}
-              />
               <div className="grid gap-1.5">
                 <label className="text-sm font-bold" htmlFor="validator-query">
-                  Validator ID or account
+                  Search for validator
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -842,7 +837,12 @@ export function BuyWizard() {
                 {lookupError ? <p className="text-sm text-danger">{uiErrorName(lookupError)}</p> : null}
                 {lookupMessage ? <p className="text-sm text-ink-muted">{lookupMessage}</p> : null}
               </div>
-              <div className="grid gap-2" role="radiogroup" aria-label="Matching validators">
+              <div
+                className={`grid gap-2 transition-opacity duration-300 ${lookingUp ? "pointer-events-none opacity-60" : ""}`}
+                role="radiogroup"
+                aria-label="Matching validators"
+                aria-busy={lookingUp}
+              >
                 {members.map((member) => {
                   const checked = member.memberId === selectedMemberId;
                   const savedEntry = savedValidators.find(
@@ -860,6 +860,7 @@ export function BuyWizard() {
                           name="member"
                           value={member.memberId}
                           checked={checked}
+                          disabled={lookingUp}
                           onChange={() => {
                             setSelectedMemberId(member.memberId);
                             setFurthestRailIndex(0);
@@ -928,7 +929,7 @@ export function BuyWizard() {
               <button
                 className={primaryButton}
                 type="button"
-                disabled={!selected || !quote || selected.availableBytes === 0}
+                disabled={lookingUp || !selected || !quote || selected.availableBytes === 0}
                 onClick={() => setStep("quote")}
               >
                 Continue
@@ -1428,146 +1429,20 @@ export function BuyWizard() {
             </div>
           ) : null}
         </div>
+        <SavedValidatorList
+          className="mt-4 min-[1280px]:absolute min-[1280px]:top-0 min-[1280px]:left-[calc(100%+1.5rem)] min-[1280px]:mt-0 min-[1280px]:w-64 min-[1440px]:w-72"
+          saved={savedValidators}
+          disabled={lookingUp}
+          onUse={useSavedValidator}
+          onRename={handleRenameSaved}
+          onRemove={handleForgetSaved}
+        />
       </main>
       <div className="mx-auto w-full max-w-2xl">
         <SiteFooter contained />
       </div>
       <WalletDialog open={walletOpen} onClose={() => setWalletOpen(false)} />
     </>
-  );
-}
-
-function SavedValidatorList({
-  saved,
-  disabled,
-  onUse,
-  onRename,
-  onRemove,
-}: {
-  saved: readonly SavedValidator[];
-  disabled: boolean;
-  onUse: (memberId: string) => void;
-  onRename: (memberId: string, label: string) => string | null;
-  onRemove: (memberId: string) => string | null;
-}) {
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editLabel, setEditLabel] = useState("");
-  const [editError, setEditError] = useState<string | null>(null);
-  const [listError, setListError] = useState<string | null>(null);
-
-  if (saved.length === 0) return null;
-
-  function startEdit(entry: SavedValidator) {
-    setEditingId(entry.memberId);
-    setEditLabel(entry.label);
-    setEditError(null);
-    setListError(null);
-  }
-
-  function commitEdit(memberId: string) {
-    const error = onRename(memberId, editLabel);
-    if (error) {
-      setEditError(error);
-      return;
-    }
-    setEditingId(null);
-    setEditError(null);
-  }
-
-  return (
-    <div className="grid gap-2">
-      <p id="saved-validators-label" className="text-sm font-bold">
-        Saved validators
-      </p>
-      <ul aria-labelledby="saved-validators-label" className="grid gap-2">
-        {saved.map((entry) => (
-          <li key={entry.memberId}>
-            {editingId === entry.memberId ? (
-              <div className="grid gap-2">
-                <label className="text-sm font-bold" htmlFor={`rename-${entry.memberId}`}>
-                  Name for {entry.label}
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    id={`rename-${entry.memberId}`}
-                    className="h-12 min-w-0 flex-1 rounded-md border border-line bg-surface px-4"
-                    value={editLabel}
-                    autoComplete="off"
-                    spellCheck={false}
-                    onChange={(event) => setEditLabel(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key !== "Enter") return;
-                      event.preventDefault();
-                      commitEdit(entry.memberId);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className={`${secondaryButton} shrink-0`}
-                    aria-label={`Save name for ${entry.label}`}
-                    disabled={disabled}
-                    onClick={() => commitEdit(entry.memberId)}
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    className={`${secondaryButton} shrink-0`}
-                    disabled={disabled}
-                    onClick={() => {
-                      setEditingId(null);
-                      setEditError(null);
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-                {editError ? <p className="text-sm text-ink-muted">{editError}</p> : null}
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="flex min-h-12 min-w-0 flex-1 items-center rounded-full border border-line bg-surface px-5 py-2 text-left text-sm tracking-tight text-primary disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink"
-                  title={entry.memberId}
-                  disabled={disabled}
-                  onClick={() => onUse(entry.memberId)}
-                >
-                  <span className="grid min-w-0 text-left">
-                    <span className="truncate font-bold">{entry.label}</span>
-                    <span className="truncate font-mono text-xs font-medium text-ink-muted">
-                      {shortParty(entry.memberId)}
-                    </span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="inline-flex h-12 shrink-0 items-center justify-center rounded-full px-3 text-sm font-bold text-ink-muted hover:text-primary"
-                  aria-label={`Edit ${entry.label}`}
-                  disabled={disabled}
-                  onClick={() => startEdit(entry)}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Remove ${entry.label}`}
-                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-lg leading-none text-ink-muted hover:bg-surface-sunken hover:text-danger"
-                  disabled={disabled}
-                  onClick={() => {
-                    const error = onRemove(entry.memberId);
-                    setListError(error);
-                  }}
-                >
-                  <span aria-hidden="true">×</span>
-                </button>
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-      {listError ? <p className="text-sm text-ink-muted">{listError}</p> : null}
-    </div>
   );
 }
 

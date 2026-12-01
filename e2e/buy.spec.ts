@@ -32,7 +32,7 @@ async function openBuy(
 }
 
 async function findValidator(page: Page, query: string) {
-  await page.getByLabel("Validator ID or account").fill(query);
+  await page.getByLabel("Search for validator").fill(query);
   await page.getByRole("button", { name: "Find" }).click();
 }
 
@@ -981,7 +981,7 @@ test("a saved validator stays after reload, can be renamed, reused, and removed"
   await saved.getByRole("button", { name: /^North validator\b/ }).click();
   await expect(main(page).getByText("One validator found.")).toBeVisible();
   await expect(main(page).getByText("Allowance")).toBeVisible();
-  await expect(page.getByLabel("Validator ID or account")).toHaveValue(MEMBER_ID);
+  await expect(page.getByLabel("Search for validator")).toHaveValue(MEMBER_ID);
 
   await saved.getByRole("button", { name: "Remove North validator" }).click();
   await expect(page.getByRole("list", { name: "Saved validators" })).toHaveCount(0);
