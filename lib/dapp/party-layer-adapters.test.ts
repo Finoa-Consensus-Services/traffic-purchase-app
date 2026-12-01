@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { OfficialProvider } from "@partylayer/core";
-import { wrapValaProviderForPartyLayer } from "./vala-partylayer-provider";
+import {
+  ledgerApiArgsForVala,
+  wrapValaProviderForPartyLayer,
+} from "./vala-partylayer-provider";
 
 function providerReturning(
   resultFor: (method: string) => unknown,
@@ -17,6 +20,28 @@ function providerReturning(
     removeListener: () => undefined,
   };
 }
+
+test("restores the completions query PartyLayer drops before calling Vala", () => {
+  assert.deepEqual(
+    ledgerApiArgsForVala({
+      method: "ledgerApi",
+      params: {
+        requestMethod: "post",
+        resource: "/v2/commands/completions?limit=100&stream_idle_timeout_ms=4000",
+        body: { parties: ["alice::party"], beginExclusive: 10 },
+      },
+    }),
+    {
+      method: "ledgerApi",
+      params: {
+        requestMethod: "post",
+        resource: "/v2/commands/completions",
+        body: { parties: ["alice::party"], beginExclusive: 10 },
+        query: { limit: "100", stream_idle_timeout_ms: "4000" },
+      },
+    },
+  );
+});
 
 test("accepts Vala's false connect acknowledgement for PartyLayer", async () => {
   const provider = wrapValaProviderForPartyLayer(

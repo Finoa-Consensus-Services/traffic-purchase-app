@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  completionCheckpointOffset,
   completionUpdateId,
   isLedgerUpdateId,
   needsLedgerUpdateLookup,
@@ -126,6 +127,65 @@ test("readLedgerEndOffset parses numeric, string, and nested offsets and rejects
     () => readLedgerEndOffset(async () => ({})),
     /did not return an offset/,
   );
+});
+
+test("a PartyLayer offset checkpoint is resumed until the command completion arrives", async () => {
+  const checkpoint = {
+    jsonrpc: "2.0",
+    id: 29,
+    result: [
+      {
+        completionResponse: {
+          OffsetCheckpoint: {
+            value: {
+              offset: 6597851,
+              synchronizerTimes: [
+                {
+                  synchronizerId: `global-domain::${UPDATE_ID}`,
+                  recordTime: "2026-12-01T16:02:53.631325Z",
+                },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  };
+  assert.equal(completionUpdateId(checkpoint, [SUBMISSION_ID]), null);
+  assert.equal(completionCheckpointOffset(checkpoint), 6597851);
+
+  const begins: number[] = [];
+  const resources: string[] = [];
+  const resolved = await resolveSubmittedUpdateId(
+    async (params) => {
+      begins.push(
+        typeof params.body === "object" && params.body && "beginExclusive" in params.body
+          ? Number(params.body.beginExclusive)
+          : -1,
+      );
+      resources.push(params.resource);
+      if (begins.length === 1) return checkpoint;
+      return [
+        {
+          completionResponse: {
+            Completion: {
+              value: { commandId: SUBMISSION_ID, updateId: UPDATE_ID },
+            },
+          },
+        },
+      ];
+    },
+    {
+      partyId: "alice::party",
+      commandOrSubmissionIds: [SUBMISSION_ID],
+      beginExclusive: 6597800,
+      reportedUpdateId: SUBMISSION_ID,
+      attempts: 2,
+    },
+  );
+  assert.equal(resolved, UPDATE_ID);
+  assert.deepEqual(begins, [6597800, 6597851]);
+  assert.ok(resources.every((resource) => resource.includes("stream_idle_timeout_ms=4000")));
 });
 
 test("resolveSubmittedUpdateId retries transient errors and returns null when exhausted", async () => {

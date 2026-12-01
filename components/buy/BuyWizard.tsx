@@ -1342,9 +1342,15 @@ export function BuyWizard() {
                   <button
                     className={secondaryButton}
                     type="button"
-                    onClick={() => setWalletOpen(true)}
+                    onClick={() => {
+                      purchase.clearOutcome();
+                      setAgreed(false);
+                      setJurisdictionConfirmed(false);
+                      setFurthestRailIndex(0);
+                      setStep("target");
+                    }}
                   >
-                    Open wallet settings
+                    Start over
                   </button>
                 </div>
               ) : null}
@@ -1429,14 +1435,16 @@ export function BuyWizard() {
             </div>
           ) : null}
         </div>
-        <SavedValidatorList
-          className="mt-4 min-[1280px]:absolute min-[1280px]:top-0 min-[1280px]:left-[calc(100%+1.5rem)] min-[1280px]:mt-0 min-[1280px]:w-64 min-[1440px]:w-72"
-          saved={savedValidators}
-          disabled={lookingUp}
-          onUse={useSavedValidator}
-          onRename={handleRenameSaved}
-          onRemove={handleForgetSaved}
-        />
+        {step === "target" ? (
+          <SavedValidatorList
+            className="mt-4 min-[1280px]:absolute min-[1280px]:top-0 min-[1280px]:left-[calc(100%+1.5rem)] min-[1280px]:mt-0 min-[1280px]:w-64 min-[1440px]:w-72"
+            saved={savedValidators}
+            disabled={lookingUp}
+            onUse={useSavedValidator}
+            onRename={handleRenameSaved}
+            onRemove={handleForgetSaved}
+          />
+        ) : null}
       </main>
       <div className="mx-auto w-full max-w-2xl">
         <SiteFooter contained />

@@ -54,15 +54,56 @@ function visit(node: unknown, wanted: Set<string>, depth: number): string | null
   if (matches && updateId && isLedgerUpdateId(updateId)) {
     return updateId;
   }
-  for (const key of ["Completion", "value", "completionResponse", "result"]) {
-    if (key in node) {
-      const found = visit(node[key], wanted, depth + 1);
-      if (found) {
-        return found;
-      }
+  for (const value of Object.values(node)) {
+    const found = visit(value, wanted, depth + 1);
+    if (found) {
+      return found;
     }
   }
   return null;
+}
+
+/** PartyLayer forwards `resource` and drops `query`, so the idle timeout must live in the URL. */
+const COMPLETIONS_RESOURCE =
+  "/v2/commands/completions?limit=100&stream_idle_timeout_ms=4000";
+
+function offsetNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && /^-?\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+/** Latest offset the completions stream has consumed without returning our command. */
+export function completionCheckpointOffset(payload: unknown): number | null {
+  return checkpointOffset(payload, 0);
+}
+
+function checkpointOffset(node: unknown, depth: number): number | null {
+  if (depth > 8 || node == null) return null;
+  if (Array.isArray(node)) {
+    let latest: number | null = null;
+    for (const item of node) {
+      const found = checkpointOffset(item, depth + 1);
+      if (found !== null) latest = latest === null ? found : Math.max(latest, found);
+    }
+    return latest;
+  }
+  if (!isRecord(node)) return null;
+  const checkpoint = node.OffsetCheckpoint;
+  if (isRecord(checkpoint)) {
+    const value = isRecord(checkpoint.value) ? checkpoint.value.offset : checkpoint.offset;
+    const parsed = offsetNumber(value);
+    if (parsed !== null) return parsed;
+  }
+  let latest: number | null = null;
+  for (const value of Object.values(node)) {
+    const found = checkpointOffset(value, depth + 1);
+    if (found !== null) latest = latest === null ? found : Math.max(latest, found);
+  }
+  return latest;
 }
 
 type LedgerCall = (params: LedgerApiParams) => Promise<unknown>;
@@ -100,26 +141,31 @@ export async function resolveSubmittedUpdateId(
   }
   const ids = input.commandOrSubmissionIds;
   const attempts = input.attempts ?? 5;
+  let beginExclusive = input.beginExclusive;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       const response = unwrapLedgerPayload(
         await ledgerApi({
           requestMethod: "post",
-          resource: "/v2/commands/completions",
+          resource: COMPLETIONS_RESOURCE,
           body: {
             ...(input.userId ? { userId: input.userId } : {}),
             parties: [input.partyId],
-            beginExclusive: input.beginExclusive,
+            beginExclusive,
           },
           query: {
             limit: "100",
-            stream_idle_timeout_ms: "500",
+            stream_idle_timeout_ms: "4000",
           },
         }),
       );
       const updateId = completionUpdateId(response, ids);
       if (updateId) {
         return updateId;
+      }
+      const checkpoint = completionCheckpointOffset(response);
+      if (checkpoint !== null && checkpoint > beginExclusive) {
+        beginExclusive = checkpoint;
       }
     } catch {
       // The receipt can still show the command reference if completions are unavailable.
