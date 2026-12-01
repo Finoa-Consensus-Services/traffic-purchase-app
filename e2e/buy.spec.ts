@@ -132,8 +132,22 @@ test("approved purchase credits traffic", async ({ page }) => {
   );
   expect(JSON.stringify(prepared)).toContain("AmuletRules_BuyMemberTraffic");
 
+  await page.route("**/api/lookup", async (route) => {
+    await route.fulfill({
+      json: {
+        ok: true,
+        members: [
+          {
+            ...memberFixture(MEMBER_ID, 1_222_222),
+            totalPurchased: 1_222_222,
+          },
+        ],
+      },
+    });
+  });
   await page.getByRole("button", { name: "Buy again" }).click();
   await expect(page.getByRole("heading", { name: "Validator", exact: true })).toBeVisible();
+  await expect(main(page).getByText("1,222,222 bytes").first()).toBeVisible();
 });
 
 test("header actions and progress rail make navigation explicit and safe", async ({

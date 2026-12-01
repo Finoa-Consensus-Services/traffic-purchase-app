@@ -1424,10 +1424,8 @@ export function BuyWizard() {
                 type="button"
                 onClick={() => {
                   purchase.clearOutcome();
-                  setAgreed(false);
-                  setJurisdictionConfirmed(false);
-                  setFurthestRailIndex(0);
                   setStep("target");
+                  void onLookup(selected.memberId);
                 }}
               >
                 Buy again
