@@ -1,12 +1,31 @@
 export const DEFAULT_NETWORK_INFO_URL =
   "https://docs.global.canton.network.sync.global/info";
 
+export const DEVNET_NETWORK_INFO_URL =
+  "https://docs.dev.global.canton.network.sync.global/info";
+
+export const TESTNET_NETWORK_INFO_URL =
+  "https://docs.test.global.canton.network.sync.global/info";
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function networkInfoUrl(): string {
-  return process.env.NETWORK_INFO_URL?.trim() || DEFAULT_NETWORK_INFO_URL;
+/** Explicit NETWORK_INFO_URL wins. Otherwise follow the configured network. */
+export function networkInfoUrl(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const configured = env.NETWORK_INFO_URL?.trim();
+  if (configured) return configured;
+
+  const networkHint = `${env.APP_NETWORK ?? ""} ${env.SCAN_BASE_URL ?? ""}`.toLowerCase();
+  if (networkHint.includes("devnet") || networkHint.includes(".dev.")) {
+    return DEVNET_NETWORK_INFO_URL;
+  }
+  if (networkHint.includes("testnet") || networkHint.includes(".test.")) {
+    return TESTNET_NETWORK_INFO_URL;
+  }
+  return DEFAULT_NETWORK_INFO_URL;
 }
 
 export function parseMigrationId(payload: unknown): number {
