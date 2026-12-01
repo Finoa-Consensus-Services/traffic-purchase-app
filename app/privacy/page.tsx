@@ -16,6 +16,9 @@ export default function PrivacyPage() {
           The app sends the validator id or party id you enter to Scan so it can price traffic and read traffic status.
           It does not store card numbers, KYC documents, or a copy of your keys.
         </p>
+        <p>
+          Validators you save, a name and the validator id, stay in a cookie in this browser for one year and only on the buy page. You can rename or remove them at any time on the Validator step.
+        </p>
       </div>
     </main>
     </SiteFrame>

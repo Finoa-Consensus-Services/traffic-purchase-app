@@ -42,6 +42,16 @@ import { isLedgerUpdateId } from "@/lib/purchase/ledger-update-id";
 import { readBrowserBuyDraft, writeBrowserBuyDraft, type BuyDraft } from "@/lib/purchase/buy-draft";
 import { uiErrorName } from "@/lib/ui-error-name";
 import { useDappContext } from "@/components/DappProvider";
+import {
+  forgetSavedValidator,
+  readSavedValidators,
+  renameSavedValidator,
+  saveValidator,
+  savedValidatorsWouldFit,
+  validatorName,
+  type SavedValidator,
+} from "@/lib/validator/address-book";
+import { normalizeMemberId } from "@/lib/validator/normalize-member-id";
 
 type Step = "target" | "quote" | "review" | "processing" | "rejected" | "complete";
 type AmountMode = "bytes" | "usd" | "cc";
@@ -137,6 +147,8 @@ const secondaryButton =
   "inline-flex h-12 items-center justify-center rounded-full border border-line bg-surface px-5 text-sm font-bold tracking-tight text-primary";
 const ghostButton =
   "inline-flex h-12 w-full items-center justify-center rounded-full text-sm font-bold tracking-tight text-ink-muted hover:text-primary";
+const ADDRESS_BOOK_FULL = "Address book is full";
+const ADDRESS_BOOK_UNAVAILABLE = "Could not save to this browser";
 
 function formatBytes(value: number) {
   return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.round(value))} bytes`;
@@ -154,16 +166,6 @@ function shortParty(account: string) {
   return `${value.slice(0, start)}…${value.slice(-end)}`;
 }
 
-/** Drop a trailing party hash so the review can show the readable validator name. */
-function validatorName(memberId: string) {
-  const parts = memberId.split("::");
-  const last = parts[parts.length - 1] ?? "";
-  if (parts.length >= 3 && /^[0-9a-f]{16,}$/i.test(last)) {
-    return parts.slice(0, -1).join("::");
-  }
-  return memberId;
-}
-
 export function BuyWizard() {
   const { primaryAccount: walletPrimaryAccount } = useDappContext();
   const windowRef = useSmoothSize<HTMLDivElement>();
@@ -176,6 +178,9 @@ export function BuyWizard() {
   const [lookupMessage, setLookupMessage] = useState("");
   const [members, setMembers] = useState<MemberTraffic[]>(restored?.members ?? []);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(restored?.selectedMemberId ?? null);
+  const [savedValidators, setSavedValidators] = useState<SavedValidator[]>(() => readSavedValidators());
+  const [saveLabel, setSaveLabel] = useState("");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
   const [proxy, setProxy] = useState(false);
   const [step, setStep] = useState<Step>(restored?.step ?? "target");
@@ -236,6 +241,11 @@ export function BuyWizard() {
   }, []);
 
   useEffect(() => {
+    setSaveLabel(selectedMemberId ? validatorName(selectedMemberId) : "");
+    setSaveError(null);
+  }, [selectedMemberId]);
+
+  useEffect(() => {
     writeBrowserBuyDraft({
       step: step === "processing" ? "review" : step,
       domainId,
@@ -248,7 +258,9 @@ export function BuyWizard() {
     });
   }, [domainId, lookupQuery, members, mode, rawAmount, requestedBytes, selectedMemberId, step]);
 
-  async function onLookup() {
+  async function onLookup(query: string = lookupQuery) {
+    const nextQuery = query.trim();
+    if (query !== lookupQuery) setLookupQuery(query);
     setLookingUp(true);
     setFurthestRailIndex(0);
     setLookupError(null);
@@ -261,7 +273,7 @@ export function BuyWizard() {
       const response = await fetch("/api/lookup", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ query: lookupQuery, domainId }),
+        body: JSON.stringify({ query: nextQuery, domainId }),
       });
       const body = (await response.json()) as
         | { ok: true; members: MemberTraffic[] }
@@ -616,6 +628,43 @@ export function BuyWizard() {
     confirmAfterAssert.current = false;
     void purchase.onPurchase();
   }, [checkingPrice, priceAssertion, purchase]);
+  function refreshSavedValidators() {
+    setSavedValidators(readSavedValidators());
+  }
+
+  function addressBookError(label: string, memberId: string) {
+    return savedValidatorsWouldFit(readSavedValidators(), label, memberId)
+      ? ADDRESS_BOOK_UNAVAILABLE
+      : ADDRESS_BOOK_FULL;
+  }
+
+  function handleSaveSelected() {
+    if (!selected) return;
+    if (!saveValidator(saveLabel, selected.memberId)) {
+      setSaveError(addressBookError(saveLabel, selected.memberId));
+      return;
+    }
+    setSaveError(null);
+    refreshSavedValidators();
+  }
+
+  function handleRenameSaved(memberId: string, label: string) {
+    if (!renameSavedValidator(memberId, label)) return addressBookError(label, memberId);
+    refreshSavedValidators();
+    return null;
+  }
+
+  function handleForgetSaved(memberId: string) {
+    if (!forgetSavedValidator(memberId)) return ADDRESS_BOOK_UNAVAILABLE;
+    refreshSavedValidators();
+    return null;
+  }
+
+  function useSavedValidator(memberId: string) {
+    setLookupQuery(memberId);
+    void onLookup(memberId);
+  }
+
   const assemblyMode: AssemblyMode = purchase.phase?.startsWith("Submitted")
     ? "done"
     : purchase.phase?.includes("wallet")
@@ -743,6 +792,13 @@ export function BuyWizard() {
                   <NetworkMenu value={domainId} options={networks} onChange={onNetworkChange} />
                 </div>
               ) : null}
+              <SavedValidatorList
+                saved={savedValidators}
+                disabled={lookingUp}
+                onUse={useSavedValidator}
+                onRename={handleRenameSaved}
+                onRemove={handleForgetSaved}
+              />
               <div className="grid gap-1.5">
                 <label className="text-sm font-bold" htmlFor="validator-query">
                   Validator ID or account
@@ -787,46 +843,88 @@ export function BuyWizard() {
                 {lookupMessage ? <p className="text-sm text-ink-muted">{lookupMessage}</p> : null}
               </div>
               <div className="grid gap-2" role="radiogroup" aria-label="Matching validators">
-                {members.map((member) => (
-                  <label
-                    key={member.memberId}
-                    className={`grid cursor-pointer grid-cols-[auto_1fr] gap-x-2 rounded-lg border p-3 ${member.memberId === selectedMemberId ? "border-accent-strong bg-accent-soft" : "border-line bg-surface"}`}
-                  >
-                    <input
-                      className="mt-1 size-[18px] accent-primary"
-                      type="radio"
-                      name="member"
-                      value={member.memberId}
-                      checked={member.memberId === selectedMemberId}
-                      onChange={() => {
-                        setSelectedMemberId(member.memberId);
-                        setFurthestRailIndex(0);
-                        setAgreed(false);
-                        setJurisdictionConfirmed(false);
-                      }}
-                    />
-                    <span className="font-mono font-medium break-all">{member.memberId}</span>
-                  </label>
-                ))}
+                {members.map((member) => {
+                  const checked = member.memberId === selectedMemberId;
+                  const savedEntry = savedValidators.find(
+                    (entry) => entry.memberId === normalizeMemberId(member.memberId),
+                  );
+                  return (
+                    <div
+                      key={member.memberId}
+                      className={`grid gap-2 rounded-lg border p-3 ${checked ? "border-accent-strong bg-accent-soft" : "border-line bg-surface"}`}
+                    >
+                      <label className="grid cursor-pointer grid-cols-[auto_1fr] gap-x-2">
+                        <input
+                          className="mt-1 size-[18px] accent-primary"
+                          type="radio"
+                          name="member"
+                          value={member.memberId}
+                          checked={checked}
+                          onChange={() => {
+                            setSelectedMemberId(member.memberId);
+                            setFurthestRailIndex(0);
+                            setAgreed(false);
+                            setJurisdictionConfirmed(false);
+                          }}
+                        />
+                        <span className="font-mono font-medium break-all">{member.memberId}</span>
+                      </label>
+                      {checked ? (
+                        <div className="grid gap-2 border-t border-line pt-3">
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <p className="text-sm text-ink-muted">Allowance</p>
+                              <p className="font-bold">{formatBytes(member.totalLimit)}</p>
+                            </div>
+                            <div>
+                              <p className="text-sm text-ink-muted">Purchased</p>
+                              <p className="font-bold">{formatBytes(member.totalPurchased)}</p>
+                            </div>
+                          </div>
+                          {member.availableBytes === 0 ? (
+                            <p className="text-sm text-ink-muted">This validator has no traffic left to submit.</p>
+                          ) : null}
+                          {savedEntry ? (
+                            <p className="text-sm text-ink-muted">Saved as {savedEntry.label}</p>
+                          ) : (
+                            <div className="grid gap-2">
+                              <label className="text-sm font-bold" htmlFor="save-validator-name">
+                                Save to address book
+                              </label>
+                              <div className="flex gap-2">
+                                <input
+                                  id="save-validator-name"
+                                  className="h-12 min-w-0 flex-1 rounded-md border border-line bg-surface px-4"
+                                  value={saveLabel}
+                                  autoComplete="off"
+                                  spellCheck={false}
+                                  onChange={(event) => {
+                                    setSaveLabel(event.target.value);
+                                    setSaveError(null);
+                                  }}
+                                  onKeyDown={(event) => {
+                                    if (event.key !== "Enter") return;
+                                    event.preventDefault();
+                                    handleSaveSelected();
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  className={`${secondaryButton} shrink-0`}
+                                  onClick={handleSaveSelected}
+                                >
+                                  Save
+                                </button>
+                              </div>
+                              {saveError ? <p className="text-sm text-ink-muted">{saveError}</p> : null}
+                            </div>
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
-              {selected ? (
-                <div className="grid gap-1.5 rounded-md bg-surface-sunken p-3">
-                  <p className="font-mono text-sm text-ink-muted">{selected.memberId}</p>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <p className="text-sm text-ink-muted">Allowance</p>
-                      <p className="font-bold">{formatBytes(selected.totalLimit)}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-ink-muted">Purchased</p>
-                      <p className="font-bold">{formatBytes(selected.totalPurchased)}</p>
-                    </div>
-                  </div>
-                  {selected.availableBytes === 0 ? (
-                    <p className="text-sm text-ink-muted">This validator has no traffic left to submit.</p>
-                  ) : null}
-                </div>
-              ) : null}
               <button
                 className={primaryButton}
                 type="button"
@@ -1336,6 +1434,140 @@ export function BuyWizard() {
       </div>
       <WalletDialog open={walletOpen} onClose={() => setWalletOpen(false)} />
     </>
+  );
+}
+
+function SavedValidatorList({
+  saved,
+  disabled,
+  onUse,
+  onRename,
+  onRemove,
+}: {
+  saved: readonly SavedValidator[];
+  disabled: boolean;
+  onUse: (memberId: string) => void;
+  onRename: (memberId: string, label: string) => string | null;
+  onRemove: (memberId: string) => string | null;
+}) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editLabel, setEditLabel] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+
+  if (saved.length === 0) return null;
+
+  function startEdit(entry: SavedValidator) {
+    setEditingId(entry.memberId);
+    setEditLabel(entry.label);
+    setEditError(null);
+    setListError(null);
+  }
+
+  function commitEdit(memberId: string) {
+    const error = onRename(memberId, editLabel);
+    if (error) {
+      setEditError(error);
+      return;
+    }
+    setEditingId(null);
+    setEditError(null);
+  }
+
+  return (
+    <div className="grid gap-2">
+      <p id="saved-validators-label" className="text-sm font-bold">
+        Saved validators
+      </p>
+      <ul aria-labelledby="saved-validators-label" className="grid gap-2">
+        {saved.map((entry) => (
+          <li key={entry.memberId}>
+            {editingId === entry.memberId ? (
+              <div className="grid gap-2">
+                <label className="text-sm font-bold" htmlFor={`rename-${entry.memberId}`}>
+                  Name for {entry.label}
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id={`rename-${entry.memberId}`}
+                    className="h-12 min-w-0 flex-1 rounded-md border border-line bg-surface px-4"
+                    value={editLabel}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => setEditLabel(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter") return;
+                      event.preventDefault();
+                      commitEdit(entry.memberId);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={`${secondaryButton} shrink-0`}
+                    aria-label={`Save name for ${entry.label}`}
+                    disabled={disabled}
+                    onClick={() => commitEdit(entry.memberId)}
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    className={`${secondaryButton} shrink-0`}
+                    disabled={disabled}
+                    onClick={() => {
+                      setEditingId(null);
+                      setEditError(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+                {editError ? <p className="text-sm text-ink-muted">{editError}</p> : null}
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="flex min-h-12 min-w-0 flex-1 items-center rounded-full border border-line bg-surface px-5 py-2 text-left text-sm tracking-tight text-primary disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink"
+                  title={entry.memberId}
+                  disabled={disabled}
+                  onClick={() => onUse(entry.memberId)}
+                >
+                  <span className="grid min-w-0 text-left">
+                    <span className="truncate font-bold">{entry.label}</span>
+                    <span className="truncate font-mono text-xs font-medium text-ink-muted">
+                      {shortParty(entry.memberId)}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="inline-flex h-12 shrink-0 items-center justify-center rounded-full px-3 text-sm font-bold text-ink-muted hover:text-primary"
+                  aria-label={`Edit ${entry.label}`}
+                  disabled={disabled}
+                  onClick={() => startEdit(entry)}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Remove ${entry.label}`}
+                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-lg leading-none text-ink-muted hover:bg-surface-sunken hover:text-danger"
+                  disabled={disabled}
+                  onClick={() => {
+                    const error = onRemove(entry.memberId);
+                    setListError(error);
+                  }}
+                >
+                  <span aria-hidden="true">×</span>
+                </button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {listError ? <p className="text-sm text-ink-muted">{listError}</p> : null}
+    </div>
   );
 }
 

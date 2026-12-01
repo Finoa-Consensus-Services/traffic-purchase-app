@@ -954,6 +954,44 @@ test("an added wallet stays after reload and can be removed", async ({ page }) =
   await expect(cleared.getByRole("button", { name: /Vala/ })).toHaveCount(0);
 });
 
+test("a saved validator stays after reload, can be renamed, reused, and removed", async ({
+  page,
+}) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
+  await findValidator(page, MEMBER_ID);
+  await expect(main(page).getByText("One validator found.")).toBeVisible();
+  await expect(main(page).getByText("Allowance")).toBeVisible();
+  await expect(main(page).getByText("Purchased")).toBeVisible();
+  await expect(main(page).getByText(MEMBER_ID, { exact: true })).toHaveCount(1);
+
+  await page.getByRole("textbox", { name: "Save to address book" }).fill("North");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(main(page).getByText("Saved as North")).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Find" })).toBeEnabled();
+  const saved = page.getByRole("list", { name: "Saved validators" });
+  await expect(saved.getByRole("button", { name: /^North\b/ })).toBeVisible();
+
+  await saved.getByRole("button", { name: "Edit North" }).click();
+  await page.getByRole("textbox", { name: "Name for North" }).fill("North validator");
+  await saved.getByRole("button", { name: "Save name for North" }).click();
+  await expect(saved.getByRole("button", { name: /^North validator\b/ })).toBeVisible();
+
+  await saved.getByRole("button", { name: /^North validator\b/ }).click();
+  await expect(main(page).getByText("One validator found.")).toBeVisible();
+  await expect(main(page).getByText("Allowance")).toBeVisible();
+  await expect(page.getByLabel("Validator ID or account")).toHaveValue(MEMBER_ID);
+
+  await saved.getByRole("button", { name: "Remove North validator" }).click();
+  await expect(page.getByRole("list", { name: "Saved validators" })).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Find" })).toBeEnabled();
+  await expect(page.getByRole("list", { name: "Saved validators" })).toHaveCount(0);
+  await expect(page.getByLabel("Save to address book")).toBeVisible();
+});
+
 test("lookup errors show the cleaned Scan error name", async ({ page }) => {
   await openBuy(page, [], approvedWallet, {
     lookupError: {
