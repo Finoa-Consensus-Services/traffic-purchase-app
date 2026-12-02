@@ -157,6 +157,26 @@ function formatBytes(value: number) {
   return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.round(value))} bytes`;
 }
 
+function AnimatedBytes({
+  value,
+  confirmed,
+  reveal,
+}: {
+  value: number;
+  confirmed: boolean;
+  reveal: number;
+}) {
+  return (
+    <span
+      key={reveal}
+      className={confirmed ? "cc-reveal inline-block" : "cc-pending inline-block"}
+      aria-busy={confirmed ? undefined : true}
+    >
+      {formatBytes(value)}
+    </span>
+  );
+}
+
 function formatTrafficMb(bytes: number) {
   return `${(bytes / 1_000_000).toLocaleString("en-US", { maximumFractionDigits: 3 })} MB`;
 }
@@ -309,13 +329,13 @@ export function BuyWizard() {
   const payCc = amountQuote?.cc ?? 0;
   const payUsd = amountQuote?.usd ?? 0;
   const [creditedTraffic, setCreditedTraffic] = useState<{
-    shown: number;
+    allowance: number;
+    available: number;
     confirmed: boolean;
     reveal: number;
   } | null>(null);
   const trafficBaselineRef = useRef<{
     memberId: string;
-    available: number;
     limit: number;
     bought: number;
   } | null>(null);
@@ -336,12 +356,12 @@ export function BuyWizard() {
     ) {
       trafficBaselineRef.current = {
         memberId: selectedMemberId,
-        available: current?.availableBytes ?? 0,
         limit: current?.totalLimit ?? 0,
         bought: amountQuote.bytes,
       };
       setCreditedTraffic({
-        shown: current?.availableBytes ?? 0,
+        allowance: current?.totalLimit ?? 0,
+        available: current?.availableBytes ?? 0,
         confirmed: false,
         reveal: 0,
       });
@@ -356,7 +376,8 @@ export function BuyWizard() {
         rows.map((row) => (row.memberId === member.memberId ? member : row)),
       );
       setCreditedTraffic((previous) => ({
-        shown: member.availableBytes,
+        allowance: member.totalLimit,
+        available: member.availableBytes,
         confirmed,
         reveal: confirmed ? (previous?.reveal ?? 0) + 1 : 0,
       }));
@@ -379,9 +400,7 @@ export function BuyWizard() {
               body.members.find((row) => row.memberId === baseline.memberId) ??
               body.members[0];
             if (member) {
-              const confirmed =
-                member.availableBytes >= baseline.available + baseline.bought ||
-                member.totalLimit >= baseline.limit + baseline.bought;
+              const confirmed = member.totalLimit >= baseline.limit + baseline.bought;
               if (confirmed || Date.now() >= deadline) {
                 apply(member, true);
                 return;
@@ -1001,6 +1020,10 @@ export function BuyWizard() {
                               <p className="font-bold">{formatBytes(member.totalPurchased)}</p>
                             </div>
                           </div>
+                          <div>
+                            <p className="text-sm text-ink-muted">Available</p>
+                            <p className="font-bold">{formatBytes(member.availableBytes)}</p>
+                          </div>
                           {member.availableBytes === 0 ? (
                             <p className="text-sm text-ink-muted">This validator has no traffic left to submit.</p>
                           ) : null}
@@ -1522,19 +1545,23 @@ export function BuyWizard() {
                 <ReviewRow label="Traffic" value={formatBytes(amountQuote.bytes)} />
                 <ReviewRow label="CC removed" value={formatCc(payCc)} />
                 <ReviewRow
-                  label="Traffic balance"
+                  label="Available"
                   value={
-                    <span
-                      key={creditedTraffic?.reveal ?? 0}
-                      className={
-                        creditedTraffic?.confirmed
-                          ? "cc-reveal inline-block"
-                          : "cc-pending inline-block"
-                      }
-                      aria-busy={creditedTraffic?.confirmed ? undefined : true}
-                    >
-                      {formatBytes(creditedTraffic?.shown ?? selected.availableBytes)}
-                    </span>
+                    <AnimatedBytes
+                      value={creditedTraffic?.available ?? selected.availableBytes}
+                      confirmed={creditedTraffic?.confirmed ?? false}
+                      reveal={creditedTraffic?.reveal ?? 0}
+                    />
+                  }
+                />
+                <ReviewRow
+                  label="Allowance"
+                  value={
+                    <AnimatedBytes
+                      value={creditedTraffic?.allowance ?? selected.totalLimit}
+                      confirmed={creditedTraffic?.confirmed ?? false}
+                      reveal={creditedTraffic?.reveal ?? 0}
+                    />
                   }
                 />
                 <ReviewRow

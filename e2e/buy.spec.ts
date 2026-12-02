@@ -132,7 +132,8 @@ test("approved purchase credits traffic", async ({ page }) => {
   );
   expect(JSON.stringify(prepared)).toContain("AmuletRules_BuyMemberTraffic");
 
-  await expect(main(page).getByText("Traffic balance")).toBeVisible();
+  await expect(main(page).getByText("Available")).toBeVisible();
+  await expect(main(page).getByText("Allowance")).toBeVisible();
   await page.route("**/api/lookup", async (route) => {
     await route.fulfill({
       json: {
@@ -996,6 +997,7 @@ test("a saved validator stays after reload, can be renamed, reused, and removed"
   await expect(main(page).getByText("One validator found.")).toBeVisible();
   await expect(main(page).getByText("Allowance")).toBeVisible();
   await expect(main(page).getByText("Purchased")).toBeVisible();
+  await expect(main(page).getByText("Available")).toBeVisible();
   await expect(main(page).getByText(MEMBER_ID, { exact: true })).toHaveCount(1);
 
   await page.getByRole("textbox", { name: "Save to address book" }).fill("North");
