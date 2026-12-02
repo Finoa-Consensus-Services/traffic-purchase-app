@@ -11,7 +11,7 @@ jobs:
   gitleaks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Install Gitleaks 8.30.1
@@ -24,10 +24,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 25
           cache: npm
       - run: npm ci
       - run: npm test
@@ -36,15 +36,15 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 25
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report
@@ -57,7 +57,7 @@ jobs:
     needs: [gitleaks, test, e2e]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build image
         run: docker build -t traffic-purchase-app .
       - name: Start container
@@ -89,7 +89,8 @@ jobs:
           fi
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
           # Any branch, including main, publishes branch-<name>-<sha>.
-          # DevNet and TestNet follow that tag. Main also publishes the bare SHA and latest.
+          # DevNet follows only branch-main-<sha>. TestNet follows any branch tag.
+          # Main also publishes the bare SHA and latest.
           if [ "$GITHUB_REF_TYPE" = "branch" ]; then
             safe=$(printf '%s' "$GITHUB_REF_NAME" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_.-]/-/g' | cut -c1-40)
             docker tag traffic-purchase-app "$IMAGE:branch-${safe}-$GITHUB_SHA"

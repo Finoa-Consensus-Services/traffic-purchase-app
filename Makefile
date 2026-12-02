@@ -7,7 +7,7 @@ PORT ?= 3000
 .PHONY: build run gitleaks
 
 build:
-	npm install --legacy-peer-deps
+	npm install
 	npm run build
 
 run: build

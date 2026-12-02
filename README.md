@@ -6,7 +6,7 @@ Purchases run non-custodially through the user's wallet using the **Token Standa
 
 ## Quick start
 
-Requires **Node.js 20+**.
+Requires **Node.js 20+**. CI and the production image use Node.js 25.
 
 ```bash
 cp .env.example .env.local   # set SCAN_BASE_URL
