@@ -21,6 +21,26 @@ jobs:
       - name: Scan git history
         run: gitleaks detect --source . --redact --config .gitleaks.toml
 
+  signed-commits:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Reject unverified commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bad=$(gh api --paginate \
+            "repos/${GITHUB_REPOSITORY}/pulls/${{ github.event.pull_request.number }}/commits" \
+            --jq '.[] | select(.commit.verification.verified != true) | "\(.sha[0:10]) \(.commit.verification.reason) \(.commit.author.email)"')
+          if [ -n "$bad" ]; then
+            echo "Unverified commits:"
+            echo "$bad"
+            exit 1
+          fi
+
   test:
     runs-on: ubuntu-latest
     steps:
