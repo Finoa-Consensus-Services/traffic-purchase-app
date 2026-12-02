@@ -22,7 +22,7 @@ jobs:
         run: gitleaks detect --source . --redact --config .gitleaks.toml
 
   signed-commits:
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push' || github.event.deleted != true
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -31,10 +31,26 @@ jobs:
       - name: Reject unverified commits
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          bad=$(gh api --paginate \
-            "repos/${GITHUB_REPOSITORY}/pulls/${{ github.event.pull_request.number }}/commits" \
-            --jq '.[] | select(.commit.verification.verified != true) | "\(.sha[0:10]) \(.commit.verification.reason) \(.commit.author.email)"')
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            bad=$(gh api --paginate \
+              "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/commits" \
+              --jq '.[] | select(.commit.verification.verified != true) | "\(.sha[0:10]) \(.commit.verification.reason) \(.commit.author.email)"')
+          else
+            base="$BEFORE"
+            if [ "$base" = "0000000000000000000000000000000000000000" ]; then
+              base="$DEFAULT_BRANCH"
+            fi
+            bad=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/compare/${base}...${SHA}" \
+              --jq '.commits[] | select(.commit.verification.verified != true) | "\(.sha[0:10]) \(.commit.verification.reason) \(.commit.author.email)"')
+          fi
           if [ -n "$bad" ]; then
             echo "Unverified commits:"
             echo "$bad"
