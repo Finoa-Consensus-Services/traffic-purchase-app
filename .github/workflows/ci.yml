@@ -87,8 +87,8 @@ jobs:
             exit 1
           fi
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
-          # Any branch, including main, publishes a TestNet tag.
-          # DevNet only accepts the bare commit SHA, which is pushed from main.
+          # Any branch, including main, publishes branch-<name>-<sha>.
+          # DevNet and TestNet follow that tag. Main also publishes the bare SHA and latest.
           if [ "$GITHUB_REF_TYPE" = "branch" ]; then
             safe=$(printf '%s' "$GITHUB_REF_NAME" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_.-]/-/g' | cut -c1-40)
             docker tag traffic-purchase-app "$IMAGE:branch-${safe}-$GITHUB_SHA"
