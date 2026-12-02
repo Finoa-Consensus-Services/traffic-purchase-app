@@ -1,4 +1,7 @@
-import { isLedgerUpdateId } from "@/lib/purchase/ledger-update-id";
+import {
+  isLedgerUpdateId,
+  resolveSubmittedUpdateId,
+} from "@/lib/purchase/ledger-update-id";
 
 export type PurchaseConfirmationRequest = {
   senderPartyId: string;
@@ -124,3 +127,33 @@ export const waitForPurchaseConfirmation = async (
 
   throw options.signal.reason ?? new DOMException("Aborted", "AbortError");
 };
+
+/** The wallet can accept a purchase before it reports the ledger update id. */
+export async function recoverLedgerUpdateId(input: {
+  ledgerApi: Parameters<typeof resolveSubmittedUpdateId>[0];
+  partyId: string;
+  userId?: string | null;
+  commandId: string;
+  beginExclusive: number;
+  confirmation: PurchaseConfirmationRequest | null;
+  fetch?: typeof fetch;
+}): Promise<string | null> {
+  const fromLedger = await resolveSubmittedUpdateId(input.ledgerApi, {
+    partyId: input.partyId,
+    userId: input.userId,
+    commandOrSubmissionIds: input.commandId ? [input.commandId] : [],
+    beginExclusive: input.beginExclusive,
+    attempts: 8,
+  });
+  if (fromLedger && isLedgerUpdateId(fromLedger)) return fromLedger;
+  if (!input.confirmation) return null;
+  try {
+    return await waitForPurchaseConfirmation(input.confirmation, {
+      signal: AbortSignal.timeout(30_000),
+      initialDelayMs: 0,
+      fetch: input.fetch,
+    });
+  } catch {
+    return null;
+  }
+}

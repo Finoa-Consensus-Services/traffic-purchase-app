@@ -32,6 +32,7 @@ import {
 import {
   purchaseConfirmationFromPrepare,
   PURCHASE_CONFIRMATION_FALLBACK_DELAY_MS,
+  recoverLedgerUpdateId,
   waitForPurchaseConfirmation,
 } from "@/lib/purchase/wait-for-purchase-confirmation";
 import { useDappContext } from "@/components/DappProvider";
@@ -107,6 +108,7 @@ export function useTrafficPurchase({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [phase, setPhase] = useState<string | null>(null);
   const [updateId, setUpdateId] = useState<string | null>(null);
+  const receiptLookupRef = useRef(0);
   const [commandId, setCommandId] = useState<string | null>(null);
   const [approvalUrl, setApprovalUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -258,6 +260,7 @@ export function useTrafficPurchase({
     (resolvedPath !== "token-standard" || Boolean(pathStatus?.receiverPartyId));
 
   const clearOutcome = useCallback(() => {
+    receiptLookupRef.current += 1;
     setPhase(null);
     setUpdateId(null);
     setCommandId(null);
@@ -524,9 +527,26 @@ export function useTrafficPurchase({
           reportedUpdateId,
         });
       }
-      setUpdateId(ledgerUpdateId);
+      const ledgerId =
+        ledgerUpdateId && isLedgerUpdateId(ledgerUpdateId) ? ledgerUpdateId : null;
+      setUpdateId(ledgerId);
       setCommandId(outcome.commandId);
       setPhase(`Submitted${pathLabel}.`);
+      if (!ledgerId) {
+        const generation = receiptLookupRef.current + 1;
+        receiptLookupRef.current = generation;
+        void recoverLedgerUpdateId({
+          ledgerApi,
+          partyId: primaryAccount.partyId,
+          userId: status?.session?.userId,
+          commandId: outcome.commandId,
+          beginExclusive: ledgerOffsetBeforeSubmit,
+          confirmation: confirmationRequest,
+        }).then((found) => {
+          if (receiptLookupRef.current !== generation || !found) return;
+          setUpdateId(found);
+        });
+      }
       await refreshBalance();
       onPurchased?.();
     } catch (error) {

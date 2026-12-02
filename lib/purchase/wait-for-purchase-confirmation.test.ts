@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   purchaseConfirmationFromPrepare,
+  recoverLedgerUpdateId,
   waitForPurchaseConfirmation,
   type PurchaseConfirmationRequest,
 } from "@/lib/purchase/wait-for-purchase-confirmation";
@@ -57,6 +58,26 @@ test("waitForPurchaseConfirmation returns a confirmed ledger update", async () =
     await waitForPurchaseConfirmation(expected, {
       fetch: fetcher,
       signal: controller.signal,
+    }),
+    updateId,
+  );
+});
+
+test("recoverLedgerUpdateId uses the transfer lookup when the wallet omits the update id", async () => {
+  const updateId =
+    "12201dfe7a8ee46330cd355818379864691f93bab3ca6e3957d410863b0ea8bb147f";
+  const fetcher = (async () =>
+    new Response(JSON.stringify({ ok: true, updateId }), { status: 200 })) as typeof fetch;
+  assert.equal(
+    await recoverLedgerUpdateId({
+      ledgerApi: async () => {
+        throw new Error("completions unavailable");
+      },
+      partyId: expected.senderPartyId,
+      commandId: "cmd-1",
+      beginExclusive: 0,
+      confirmation: expected,
+      fetch: fetcher,
     }),
     updateId,
   );

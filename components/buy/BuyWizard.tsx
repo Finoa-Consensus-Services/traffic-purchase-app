@@ -1565,8 +1565,14 @@ export function BuyWizard() {
                   }
                 />
                 <ReviewRow
-                  label={purchase.updateId ? "Update ID" : "Reference"}
-                  value={purchase.updateId ?? purchase.commandId ?? ""}
+                  label="Update ID"
+                  value={
+                    purchase.updateId && isLedgerUpdateId(purchase.updateId) ? (
+                      purchase.updateId
+                    ) : (
+                      <span className="cc-pending inline-block">Finding the transaction…</span>
+                    )
+                  }
                   href={
                     purchase.updateId &&
                     quote &&
