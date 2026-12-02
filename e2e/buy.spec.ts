@@ -653,7 +653,9 @@ test("confirm shows a changed CC price instead of submitting it", async ({ page 
   await page.getByRole("button", { name: "Confirm in wallet" }).click();
   await expect(page.getByRole("heading", { name: "Traffic credited" })).toBeVisible();
   await expect(main(page).getByText("300.00 CC", { exact: true })).toBeVisible();
-  await expect(main(page).getByText("1,000,000 bytes")).toBeVisible();
+  await expect(
+    main(page).locator("dt", { hasText: /^Traffic$/ }).locator("..").getByText("1,000,000 bytes"),
+  ).toBeVisible();
 });
 
 test("a changed mining round returns to review without opening the wallet", async ({ page }) => {
