@@ -5,6 +5,8 @@ import { buildTrafficPurchaseMemo } from "@/lib/purchase/memo";
 import { fetchTransferFactoryContextDetailed } from "@/lib/purchase/fetch-transfer-factory";
 import { loadPublicPurchaseInputs } from "@/lib/purchase/public-purchase-inputs";
 import { normalizeMemberId } from "@/lib/validator/normalize-member-id";
+import { tokenStandardCcFromBytes } from "@/lib/pricing";
+import { formatCcAmount } from "@/lib/purchase/token-standard-constants";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +16,7 @@ type TransferContextBody = {
   memberId?: unknown;
   synchronizerId?: unknown;
   ccAmount?: unknown;
+  trafficAmountBytes?: unknown;
   inputHoldingCids?: unknown;
 };
 
@@ -50,18 +53,25 @@ export async function POST(request: Request) {
   const memberIdRaw = readParty(body.memberId);
   const synchronizerIdOverride = readParty(body.synchronizerId);
   const ccAmount = readCcAmount(body.ccAmount);
+  const trafficAmountBytes = readCcAmount(body.trafficAmountBytes);
   const inputHoldingCids = Array.isArray(body.inputHoldingCids)
     ? body.inputHoldingCids.filter(
         (id): id is string => typeof id === "string" && id.length > 0,
       )
     : [];
 
-  if (!senderPartyId || !receiverPartyId || !memberIdRaw || !ccAmount) {
+  if (
+    !senderPartyId ||
+    !receiverPartyId ||
+    !memberIdRaw ||
+    !ccAmount ||
+    !trafficAmountBytes
+  ) {
     return NextResponse.json(
       {
         ok: false,
         error:
-          "senderPartyId, receiverPartyId, memberId, and ccAmount are required.",
+          "senderPartyId, receiverPartyId, memberId, ccAmount, and trafficAmountBytes are required.",
       },
       { status: 400 },
     );
@@ -96,7 +106,24 @@ export async function POST(request: Request) {
     const fetched = await fetchTransferFactoryContextDetailed(
       choiceArguments,
       synchronizerId,
+      { includePricing: true },
     );
+    if (!fetched.pricing) {
+      throw new Error(
+        "Transfer factory did not disclose ExternalPartyConfigState pricing.",
+      );
+    }
+    const exactCcAmount = tokenStandardCcFromBytes(
+      trafficAmountBytes,
+      fetched.pricing.rates,
+    );
+    const exactChoiceArguments = {
+      ...fetched.choiceArguments,
+      transfer: {
+        ...fetched.choiceArguments.transfer,
+        amount: formatCcAmount(exactCcAmount),
+      },
+    };
     return NextResponse.json({
       ok: true,
       receiverPartyId,
@@ -104,7 +131,9 @@ export async function POST(request: Request) {
       synchronizerId,
       migrationId: inputs.migrationId,
       transferFactory: fetched.context,
-      choiceArguments: fetched.choiceArguments,
+      choiceArguments: exactChoiceArguments,
+      ccAmount: exactCcAmount,
+      pricing: fetched.pricing,
     });
   } catch (error) {
     const status = error instanceof ScanError ? error.status : 502;

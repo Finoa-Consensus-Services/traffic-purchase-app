@@ -94,6 +94,53 @@ test("fetchTransferFactoryContextDetailed falls back from V1 404 to V2 with acto
   );
 });
 
+test("fetchTransferFactoryContextDetailed can read the command's pricing state", async () => {
+  process.env.TRANSFER_REGISTRY_BASE_URL = "https://scan.example";
+  let excludeDebugFields: unknown;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}")) as {
+      excludeDebugFields?: unknown;
+    };
+    excludeDebugFields = body.excludeDebugFields;
+    return new Response(
+      JSON.stringify({
+        ...fixture,
+        choiceContext: {
+          ...fixture.choiceContext,
+          disclosedContracts: [
+            ...fixture.choiceContext.disclosedContracts,
+            {
+              templateId:
+                "pkg:Splice.ExternalPartyConfigState:ExternalPartyConfigState",
+              contractId: "cid-external-config",
+              createdEventBlob: "blob-external-config",
+              synchronizerId: "sync::1",
+              debugPayload: {
+                amuletPrice: "0.0738",
+                trafficPrice: "60",
+                minTrafficTopupAmount: "200000",
+              },
+            },
+          ],
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const result = await fetchTransferFactoryContextDetailed(
+    sampleArgs,
+    "sync::1",
+    { includePricing: true },
+  );
+  assert.equal(excludeDebugFields, false);
+  assert.deepEqual(result.pricing?.rates, {
+    amuletPriceUsd: 0.0738,
+    extraTrafficPriceUsdPerMb: 60,
+    minTopupBytes: 200_000,
+  });
+});
+
 test("fetchTransferFactoryContextDetailed does not fall back on 500 or 401 errors", async () => {
   process.env.TRANSFER_REGISTRY_BASE_URL = "https://scan.example";
   let calls = 0;

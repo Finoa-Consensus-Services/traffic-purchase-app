@@ -1,4 +1,5 @@
 import type { LedgerApiParams } from "@canton-network/dapp-sdk";
+import { ledgerOffset, unwrapLedgerPayload } from "@/lib/dapp/ledger-response";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -53,35 +54,71 @@ function visit(node: unknown, wanted: Set<string>, depth: number): string | null
   if (matches && updateId && isLedgerUpdateId(updateId)) {
     return updateId;
   }
-  for (const key of ["Completion", "value", "completionResponse", "result"]) {
-    if (key in node) {
-      const found = visit(node[key], wanted, depth + 1);
-      if (found) {
-        return found;
-      }
+  for (const value of Object.values(node)) {
+    const found = visit(value, wanted, depth + 1);
+    if (found) {
+      return found;
     }
   }
   return null;
 }
 
+/** Loop's ledger proxy rejects a resource that carries a query string. */
+export const COMPLETIONS_RESOURCE = "/v2/commands/completions";
+
+export const COMPLETIONS_QUERY: Readonly<Record<string, string>> = {
+  limit: "100",
+  stream_idle_timeout_ms: "500",
+};
+
+function offsetNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && /^-?\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+/** Latest offset the completions stream has consumed without returning our command. */
+export function completionCheckpointOffset(payload: unknown): number | null {
+  return checkpointOffset(payload, 0);
+}
+
+function checkpointOffset(node: unknown, depth: number): number | null {
+  if (depth > 8 || node == null) return null;
+  if (Array.isArray(node)) {
+    let latest: number | null = null;
+    for (const item of node) {
+      const found = checkpointOffset(item, depth + 1);
+      if (found !== null) latest = latest === null ? found : Math.max(latest, found);
+    }
+    return latest;
+  }
+  if (!isRecord(node)) return null;
+  const checkpoint = node.OffsetCheckpoint;
+  if (isRecord(checkpoint)) {
+    const value = isRecord(checkpoint.value) ? checkpoint.value.offset : checkpoint.offset;
+    const parsed = offsetNumber(value);
+    if (parsed !== null) return parsed;
+  }
+  let latest: number | null = null;
+  for (const value of Object.values(node)) {
+    const found = checkpointOffset(value, depth + 1);
+    if (found !== null) latest = latest === null ? found : Math.max(latest, found);
+  }
+  return latest;
+}
+
 type LedgerCall = (params: LedgerApiParams) => Promise<unknown>;
 
 export async function readLedgerEndOffset(ledgerApi: LedgerCall): Promise<number> {
-  const result = await ledgerApi({
-    requestMethod: "get",
-    resource: "/v2/state/ledger-end",
-  });
-  const raw = isRecord(result)
-    ? result.offset ??
-      result.Offset ??
-      (isRecord(result.ledgerEnd) ? result.ledgerEnd.offset : null)
-    : null;
-  const parsed =
-    typeof raw === "string" ? parseInt(raw, 10) : typeof raw === "number" ? raw : NaN;
-  if (!Number.isFinite(parsed)) {
-    throw new Error("Ledger did not return an offset");
-  }
-  return parsed;
+  return ledgerOffset(
+    await ledgerApi({
+      requestMethod: "get",
+      resource: "/v2/state/ledger-end",
+    }),
+  );
 }
 
 function wait(ms: number): Promise<void> {
@@ -108,24 +145,28 @@ export async function resolveSubmittedUpdateId(
   }
   const ids = input.commandOrSubmissionIds;
   const attempts = input.attempts ?? 5;
+  let beginExclusive = input.beginExclusive;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
-      const response = await ledgerApi({
-        requestMethod: "post",
-        resource: "/v2/commands/completions",
-        body: {
-          ...(input.userId ? { userId: input.userId } : {}),
-          parties: [input.partyId],
-          beginExclusive: input.beginExclusive,
-        },
-        query: {
-          limit: "100",
-          stream_idle_timeout_ms: "500",
-        },
-      });
+      const response = unwrapLedgerPayload(
+        await ledgerApi({
+          requestMethod: "post",
+          resource: COMPLETIONS_RESOURCE,
+          body: {
+            ...(input.userId ? { userId: input.userId } : {}),
+            parties: [input.partyId],
+            beginExclusive,
+          },
+          query: { ...COMPLETIONS_QUERY },
+        }),
+      );
       const updateId = completionUpdateId(response, ids);
       if (updateId) {
         return updateId;
+      }
+      const checkpoint = completionCheckpointOffset(response);
+      if (checkpoint !== null && checkpoint > beginExclusive) {
+        beginExclusive = checkpoint;
       }
     } catch {
       // The receipt can still show the command reference if completions are unavailable.

@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -29,6 +30,7 @@ export function AmuletBalanceProvider({ children }: { children: ReactNode }) {
   const [totalCc, setTotalCc] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestGeneration = useRef(0);
 
   const partyId = primaryAccount?.partyId;
   const canQuery =
@@ -38,6 +40,9 @@ export function AmuletBalanceProvider({ children }: { children: ReactNode }) {
     !!partyId;
 
   const refresh = useCallback(async () => {
+    const generation = ++requestGeneration.current;
+    const isCurrent = () => generation === requestGeneration.current;
+
     if (previewCc !== null) {
       setTotalCc(previewCc);
       setError(null);
@@ -60,6 +65,7 @@ export function AmuletBalanceProvider({ children }: { children: ReactNode }) {
         walletLedgerApi,
         partyId,
       );
+      if (!isCurrent()) return;
       setTotalCc(next);
       dappLog("balance", "Loaded via wallet ledgerApi", {
         totalCc: next,
@@ -67,6 +73,7 @@ export function AmuletBalanceProvider({ children }: { children: ReactNode }) {
         partyPreview: `${partyId.slice(0, 12)}…`,
       });
     } catch (err) {
+      if (!isCurrent()) return;
       const message =
         err instanceof Error
           ? err.message
@@ -75,7 +82,9 @@ export function AmuletBalanceProvider({ children }: { children: ReactNode }) {
       setTotalCc(null);
       setError(message);
     } finally {
-      setLoading(false);
+      if (isCurrent()) {
+        setLoading(false);
+      }
     }
   }, [canQuery, ledgerApi, partyId, previewCc]);
 

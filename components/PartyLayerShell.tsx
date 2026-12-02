@@ -1,0 +1,87 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { PartyLayerLocaleProvider, PartyLayerProvider, ThemeProvider } from "@partylayer/react";
+import { createPartyLayer, type PartyLayerClient } from "@partylayer/sdk";
+import { buildPartyLayerAdditionalAdapters } from "@/lib/dapp/party-layer-adapters";
+import { includeAnnouncedWallets } from "@/lib/dapp/party-layer-provider";
+import { clearValaDevnetSession } from "@/lib/dapp/vala-session";
+
+const PartyLayerResetContext = createContext<() => void>(() => {});
+
+export function usePartyLayerClientReset(): () => void {
+  return useContext(PartyLayerResetContext);
+}
+
+export function PartyLayerShell({
+  children,
+  walletConnectProjectId,
+}: {
+  children: ReactNode;
+  walletConnectProjectId?: string;
+}) {
+  const [clientGeneration, setClientGeneration] = useState(0);
+  const resetScheduledRef = useRef(false);
+  const resetClient = useCallback(() => {
+    clearValaDevnetSession();
+    if (resetScheduledRef.current) return;
+    resetScheduledRef.current = true;
+    queueMicrotask(() => {
+      resetScheduledRef.current = false;
+      setClientGeneration((generation) => generation + 1);
+    });
+  }, []);
+  // Loop's SDK owns one CIP-0103 provider per page. Reuse its adapter when the
+  // PartyLayer client resets so a disconnect does not reinitialize that singleton.
+  const additionalAdapters = useMemo(
+    () => buildPartyLayerAdditionalAdapters(),
+    [],
+  );
+  const client = useMemo(() => {
+    const created = createPartyLayer({
+      deferInitialization: true,
+      network: "devnet",
+      channel: "beta",
+      additionalAdapters,
+      app: {
+        name: "Traffic purchase",
+        origin: typeof window !== "undefined" ? window.location.origin : undefined,
+      },
+      walletConnect: walletConnectProjectId ? { projectId: walletConnectProjectId } : undefined,
+    });
+    return includeAnnouncedWallets(created);
+  }, [additionalAdapters, clientGeneration, walletConnectProjectId]);
+  const mountedClientRef = useRef<PartyLayerClient | null>(null);
+
+  useEffect(() => {
+    mountedClientRef.current = client;
+    client.initialize();
+    return () => {
+      mountedClientRef.current = null;
+      queueMicrotask(() => {
+        if (mountedClientRef.current !== client) client.destroy();
+      });
+    };
+  }, [client]);
+
+  return (
+    <PartyLayerLocaleProvider>
+      <ThemeProvider theme="light">
+        <PartyLayerProvider client={client} network="devnet">
+          <PartyLayerResetContext.Provider value={resetClient}>
+            {children}
+          </PartyLayerResetContext.Provider>
+        </PartyLayerProvider>
+      </ThemeProvider>
+    </PartyLayerLocaleProvider>
+  );
+}

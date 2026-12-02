@@ -17,6 +17,12 @@
     "@canton-network/core-splice-provider": "^1.17.0",
     "@canton-network/dapp-sdk": "^1.9.0",
     "@canton-network/wallet-sdk": "^1.6.0",
+    "@fivenorth/loop-sdk": "0.17.0",
+    "@partylayer/core": "0.16.1",
+    "@partylayer/react": "3.4.0",
+    "@partylayer/sdk": "0.22.1",
+    "@tanstack/react-query": "^5.108.4",
+    "@vala-wallet/dapp-sdk": "0.1.0",
     "@walletconnect/sign-client": "^2.26.0",
     "next": "^16.4.6",
     "react": "^19.3.1",
@@ -31,6 +37,6 @@
     "postcss": "^8.5.32",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^5.9.3"
   }
 }

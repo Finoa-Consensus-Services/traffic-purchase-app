@@ -10,6 +10,7 @@ import { fetchTransferFactoryContextDetailed } from "@/lib/purchase/fetch-transf
 import { loadPublicPurchaseInputs } from "@/lib/purchase/public-purchase-inputs";
 import { buildTrafficPurchaseMemo } from "@/lib/purchase/memo";
 import { pickTrafficReceiverPartyId } from "@/lib/purchase/traffic-receiver";
+import type { ExternalPartyTransferPricing } from "@/lib/purchase/external-party-transfer-pricing";
 
 export type ResolvedPurchasePath = PurchasePathStatus & {
   receiverPartyId: string | null;
@@ -27,8 +28,16 @@ export async function probeTransferFactory(input: {
     instrumentAdmin: string;
     probeSenderPartyId: string;
     memberIdForMemo?: string;
+    includePricing?: boolean;
   },
-): Promise<{ ok: true; pathUsed: string } | { ok: false; error: string }> {
+): Promise<
+  | {
+      ok: true;
+      pathUsed: string;
+      pricing: ExternalPartyTransferPricing | null;
+    }
+  | { ok: false; error: string }
+> {
   try {
     const memo = buildTrafficPurchaseMemo({
       memberId: input.memberIdForMemo ?? "PAR::traffic-probe",
@@ -46,8 +55,13 @@ export async function probeTransferFactory(input: {
     const result = await fetchTransferFactoryContextDetailed(
       choiceArguments,
       input.synchronizerId,
+      { includePricing: input.includePricing },
     );
-    return { ok: true, pathUsed: result.pathUsed };
+    return {
+      ok: true,
+      pathUsed: result.pathUsed,
+      pricing: result.pricing,
+    };
   } catch (error) {
     const message =
       error instanceof ScanError

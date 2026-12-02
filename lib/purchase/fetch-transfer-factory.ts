@@ -15,6 +15,10 @@ import {
   transferFactoryRequestUrl,
   transferRegistryBaseUrl,
 } from "@/lib/purchase/transfer-factory-paths";
+import {
+  parseExternalPartyTransferPricing,
+  type ExternalPartyTransferPricing,
+} from "@/lib/purchase/external-party-transfer-pricing";
 
 export type TransferFactoryContext = ParsedTransferFactoryResponse;
 
@@ -22,6 +26,7 @@ export type TransferFactoryFetchResult = {
   context: TransferFactoryContext;
   pathUsed: string;
   choiceArguments: FactoryChoiceArguments;
+  pricing: ExternalPartyTransferPricing | null;
 };
 
 function factoryBody(
@@ -45,10 +50,12 @@ export async function fetchTransferFactoryContext(
 export async function fetchTransferFactoryContextDetailed(
   choiceArguments: TransferFactoryChoiceArguments,
   synchronizerId: string,
+  options?: { includePricing?: boolean },
 ): Promise<TransferFactoryFetchResult> {
+  const includePricing = options?.includePricing ?? false;
   const { payload, pathUsed, choiceArguments: posted } =
     await fetchTransferFactoryRaw(choiceArguments, {
-      excludeDebugFields: true,
+      excludeDebugFields: !includePricing,
     });
   return {
     context: {
@@ -57,6 +64,9 @@ export async function fetchTransferFactoryContextDetailed(
     },
     pathUsed,
     choiceArguments: posted,
+    pricing: includePricing
+      ? parseExternalPartyTransferPricing(payload)
+      : null,
   };
 }
 

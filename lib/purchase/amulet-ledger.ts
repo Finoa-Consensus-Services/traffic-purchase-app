@@ -1,4 +1,5 @@
 import type { LedgerApiParams } from "@canton-network/dapp-sdk";
+import { ledgerOffset, unwrapLedgerPayload } from "@/lib/dapp/ledger-response";
 import { readCoin } from "@/lib/coin";
 
 export type LedgerApiFn = (
@@ -155,14 +156,15 @@ export function amuletAmountFromContract(entry: unknown): number {
 }
 
 function flattenAcsRows(body: unknown): unknown[] {
-  if (Array.isArray(body)) {
-    return body;
+  const payload = unwrapLedgerPayload(body);
+  if (Array.isArray(payload)) {
+    return payload;
   }
-  if (!isRecord(body)) {
+  if (!isRecord(payload)) {
     return [];
   }
   for (const key of ["activeContracts", "active_contracts", "active_contract"]) {
-    const rows = body[key];
+    const rows = payload[key];
     if (Array.isArray(rows)) {
       return rows;
     }
@@ -208,21 +210,12 @@ function parseSpendableAmuletRow(row: unknown): AmuletHolding | null {
 }
 
 async function ledgerEndOffset(ledgerApi: LedgerApiFn): Promise<number> {
-  const result = await ledgerApi({
-    requestMethod: "get",
-    resource: "/v2/state/ledger-end",
-  });
-  const raw = isRecord(result)
-    ? result.offset ??
-      result.Offset ??
-      (isRecord(result.ledgerEnd) ? result.ledgerEnd.offset : null)
-    : null;
-  const parsed =
-    typeof raw === "string" ? parseInt(raw, 10) : typeof raw === "number" ? raw : NaN;
-  if (!Number.isFinite(parsed)) {
-    throw new Error("Ledger did not return an offset");
-  }
-  return parsed;
+  return ledgerOffset(
+    await ledgerApi({
+      requestMethod: "get",
+      resource: "/v2/state/ledger-end",
+    }),
+  );
 }
 
 function interfaceFilterCumulative(interfaceId: string): Record<string, unknown>[] {
@@ -260,7 +253,18 @@ function buildAmuletTemplateOnlyBodies(
   partyId: string,
   activeAtOffset: number,
 ): Record<string, unknown>[] {
-  return AMULET_TEMPLATE_IDS.map((templateId) => ({
+  const current = AMULET_TEMPLATE_IDS.map((templateId) => ({
+    eventFormat: {
+      filtersByParty: {
+        [partyId]: {
+          cumulative: templateFilterCumulative(templateId),
+        },
+      },
+      verbose: true,
+    },
+    activeAtOffset,
+  }));
+  const deprecated = AMULET_TEMPLATE_IDS.map((templateId) => ({
     filter: {
       filtersByParty: {
         [partyId]: {
@@ -271,6 +275,7 @@ function buildAmuletTemplateOnlyBodies(
     verbose: true,
     activeAtOffset,
   }));
+  return [...current, ...deprecated];
 }
 
 /** ACS request bodies for the ledger client. */
@@ -280,53 +285,51 @@ function buildActiveContractsBodies(
 ): Record<string, unknown>[] {
   const bodies: Record<string, unknown>[] = [];
 
-  bodies.push({
-    filter: {
-      filtersByParty: {
-        [partyId]: {
-          cumulative: interfaceFilterCumulative(HOLDING_INTERFACE_ID),
+  // Canton 3.6+ and Loop require eventFormat. Try every current-format query
+  // before deprecated bodies so a strict wallet never sees an avoidable error.
+  for (const interfaceId of [HOLDING_INTERFACE_ID, HOLDING_INTERFACE_ID_V2]) {
+    bodies.push({
+      eventFormat: {
+        filtersByParty: {
+          [partyId]: {
+            cumulative: interfaceFilterCumulative(interfaceId),
+          },
         },
+        verbose: true,
       },
-    },
-    verbose: true,
-    activeAtOffset,
-  });
+      activeAtOffset,
+    });
+  }
 
-  bodies.push({
-    eventFormat: {
-      filtersByParty: {
-        [partyId]: {
-          cumulative: interfaceFilterCumulative(HOLDING_INTERFACE_ID),
+  for (const templateId of AMULET_TEMPLATE_IDS) {
+    bodies.push({
+      eventFormat: {
+        filtersByParty: {
+          [partyId]: {
+            cumulative: templateFilterCumulative(templateId),
+          },
+        },
+        verbose: true,
+      },
+      activeAtOffset,
+    });
+  }
+
+  // Retain deprecated requests only as a compatibility fallback for older
+  // wallets/participants. Loop rejects these top-level fields.
+  for (const interfaceId of [HOLDING_INTERFACE_ID, HOLDING_INTERFACE_ID_V2]) {
+    bodies.push({
+      filter: {
+        filtersByParty: {
+          [partyId]: {
+            cumulative: interfaceFilterCumulative(interfaceId),
+          },
         },
       },
       verbose: true,
-    },
-    activeAtOffset,
-  });
-
-  bodies.push({
-    filter: {
-      filtersByParty: {
-        [partyId]: {
-          cumulative: interfaceFilterCumulative(HOLDING_INTERFACE_ID_V2),
-        },
-      },
-    },
-    verbose: true,
-    activeAtOffset,
-  });
-
-  bodies.push({
-    eventFormat: {
-      filtersByParty: {
-        [partyId]: {
-          cumulative: interfaceFilterCumulative(HOLDING_INTERFACE_ID_V2),
-        },
-      },
-      verbose: true,
-    },
-    activeAtOffset,
-  });
+      activeAtOffset,
+    });
+  }
 
   for (const templateId of AMULET_TEMPLATE_IDS) {
     bodies.push({
@@ -349,6 +352,9 @@ async function listAmuletHoldingsFromBodies(
   ledgerApi: LedgerApiFn,
   bodies: Record<string, unknown>[],
 ): Promise<AmuletHolding[]> {
+  let successfulResponses = 0;
+  let lastError: unknown = null;
+  let lastCurrentFormatError: unknown = null;
   for (const body of bodies) {
     let response: unknown;
     try {
@@ -357,7 +363,12 @@ async function listAmuletHoldingsFromBodies(
         resource: "/v2/state/active-contracts",
         body: body as Record<string, unknown>,
       });
-    } catch {
+      successfulResponses += 1;
+    } catch (error) {
+      lastError = error;
+      if ("eventFormat" in body) {
+        lastCurrentFormatError = error;
+      }
       continue;
     }
     const byCid = new Map<string, AmuletHolding>();
@@ -372,6 +383,11 @@ async function listAmuletHoldingsFromBodies(
     }
   }
 
+  if (successfulResponses === 0 && lastError) {
+    // A deprecated fallback's validation failure is less useful than the
+    // failure from the current Canton request that preceded it.
+    throw lastCurrentFormatError ?? lastError;
+  }
   return [];
 }
 

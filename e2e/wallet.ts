@@ -1,6 +1,12 @@
 import type { BrowserContext } from "@playwright/test";
 
-export type WalletDecision = "approve" | "reject";
+export type WalletDecision =
+  | "approve"
+  | "hang"
+  | "reject"
+  | "user-rejected"
+  | "unsupported"
+  | "unknown-error";
 
 export type FakeWalletOptions = {
   decision: WalletDecision;
@@ -13,6 +19,12 @@ export type FakeWalletOptions = {
   reportedUpdateId?: string;
   /** Real ledger update ID returned from `/v2/commands/completions` when resolving a UUID. */
   resolvedUpdateId?: string;
+  /** Reject active-contract reads so balance retry UI can be exercised. */
+  ledgerError?: boolean;
+  /** Whether completions can reconcile an unknown submit result. Defaults to true. */
+  completionFound?: boolean;
+  /** Return a disconnected result from `connect` to exercise wallet-backend failures. */
+  connectFailure?: boolean;
 };
 
 type WalletWindow = Window & {
@@ -154,8 +166,13 @@ export async function installFakeWallet(
       const params = request.params ?? {};
 
       if (request.method === "connect") {
-        connected = true;
-        reply(request.id, { result: connection(true) });
+        connected = settings().connectFailure !== true;
+        reply(request.id, {
+          result: {
+            ...connection(connected),
+            ...(connected ? {} : { reason: "wallet backend unavailable" }),
+          },
+        });
         return;
       }
       if (request.method === "disconnect") {
@@ -171,8 +188,12 @@ export async function installFakeWallet(
         reply(request.id, { result: connection(connected) });
         return;
       }
-      if (request.method === "listAccounts" || request.method === "getPrimaryAccount") {
+      if (request.method === "listAccounts") {
         reply(request.id, { result: connected ? [account()] : [] });
+        return;
+      }
+      if (request.method === "getPrimaryAccount") {
+        reply(request.id, { result: connected ? account() : null });
         return;
       }
       if (request.method === "ledgerApi") {
@@ -192,35 +213,60 @@ export async function installFakeWallet(
               ? ((view.__playwrightLastPrepare as { commandId: string }).commandId)
               : "cmd-playwright";
           reply(request.id, {
-            result: [
-              {
-                completionResponse: {
-                  Completion: {
-                    value: {
-                      commandId: lastCommandId,
-                      submissionId: reportedId,
-                      updateId: resolvedId,
+            result:
+              settings().completionFound === false
+                ? []
+                : [
+                    {
+                      completionResponse: {
+                        Completion: {
+                          value: {
+                            commandId: lastCommandId,
+                            submissionId: reportedId,
+                            updateId: resolvedId,
+                          },
+                        },
+                      },
                     },
-                  },
-                },
-              },
-            ],
+                  ],
+          });
+          return;
+        }
+        if (settings().ledgerError) {
+          reply(request.id, {
+            error: { code: -32002, message: "Ledger temporarily unavailable." },
           });
           return;
         }
         reply(request.id, { result: holding(settings().balanceCc) });
         return;
       }
-      if (request.method === "prepareExecute") {
+      if (request.method === "prepareExecute" || request.method === "prepareExecuteAndWait") {
         view.__playwrightLastPrepare = params;
-        reply(request.id, { result: null });
-        return;
-      }
-      if (request.method === "prepareExecuteAndWait") {
-        view.__playwrightLastPrepare = params;
+        const decision = settings().decision;
+        if (decision === "hang") {
+          return;
+        }
+        if (decision === "user-rejected") {
+          reply(request.id, { error: { code: 4001, message: "User rejected the request." } });
+          return;
+        }
+        if (decision === "unsupported") {
+          reply(request.id, { error: { code: 4200, message: "Unsupported method." } });
+          return;
+        }
+        if (decision === "unknown-error") {
+          reply(request.id, {
+            error: { code: -32603, message: "Response channel closed after submission." },
+          });
+          return;
+        }
+        if (request.method === "prepareExecute") {
+          reply(request.id, { result: null });
+          return;
+        }
         const commandId =
           typeof params.commandId === "string" ? params.commandId : "cmd-playwright";
-        const decision = settings().decision;
         const reportedUpdateId =
           settings().reportedUpdateId ??
           "1220be58c29e65de40bf273be1dc2b266d43a9a002ea5b18955aeef7aac881bb471a";

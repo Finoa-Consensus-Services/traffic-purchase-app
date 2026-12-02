@@ -131,7 +131,10 @@ export type PurchaseApiOptions = {
   quote?: Record<string, unknown> | (() => Record<string, unknown> | undefined);
   openRoundContractId?: string | (() => string);
   lookupError?: { status: number; error: string };
+  purchaseContextError?: { status: number; error: string };
+  pathStatusError?: { status: number; error: string };
   transferContextError?: { status: number; error: string };
+  confirmationUpdateId?: string;
 };
 
 export type MemberFixture = {
@@ -161,6 +164,7 @@ function tokenStandardTransferContext(body: {
   memberId?: string;
   synchronizerId?: string;
   ccAmount?: number;
+  trafficAmountBytes?: number;
   inputHoldingCids?: string[];
 }) {
   const memberId = body.memberId ?? MEMBER_ID;
@@ -172,6 +176,7 @@ function tokenStandardTransferContext(body: {
     memo,
     synchronizerId,
     migrationId: 0,
+    ccAmount: body.ccAmount ?? 0,
     transferFactory: {
       factoryId: "00factory-cid",
       transferKind: "self",
@@ -236,6 +241,13 @@ export async function mockPurchaseApis(
       return;
     }
     if (path === "/api/purchase-context") {
+      if (options.purchaseContextError) {
+        await route.fulfill({
+          status: options.purchaseContextError.status,
+          json: { ok: false, error: options.purchaseContextError.error },
+        });
+        return;
+      }
       const requestedSync = url.searchParams.get("synchronizerId") || DOMAIN_ID;
       const openRoundContractId =
         typeof options.openRoundContractId === "function"
@@ -262,8 +274,31 @@ export async function mockPurchaseApis(
       return;
     }
     if (path === "/api/purchase/path-status") {
+      if (options.pathStatusError) {
+        await route.fulfill({
+          status: options.pathStatusError.status,
+          json: { ok: false, error: options.pathStatusError.error },
+        });
+        return;
+      }
       await route.fulfill({
         json: purchasePath === "token-standard" ? tokenStandardPathBody : legacyPathBody,
+      });
+      return;
+    }
+    if (path === "/api/purchase/confirmation" && route.request().method() === "POST") {
+      const prepared = await page.evaluate(
+        () =>
+          Boolean(
+            (window as Window & { __playwrightLastPrepare?: unknown })
+              .__playwrightLastPrepare,
+          ),
+      );
+      await route.fulfill({
+        json: {
+          ok: true,
+          updateId: prepared ? (options.confirmationUpdateId ?? null) : null,
+        },
       });
       return;
     }
@@ -281,6 +316,7 @@ export async function mockPurchaseApis(
         memberId?: string;
         synchronizerId?: string;
         ccAmount?: number;
+        trafficAmountBytes?: number;
         inputHoldingCids?: string[];
       };
       await route.fulfill({ json: tokenStandardTransferContext(body) });
