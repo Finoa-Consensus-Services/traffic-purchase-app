@@ -42,6 +42,7 @@ import { WalletDialog } from "@/components/buy/WalletDialog";
 import { lighthouseTransactionUrl } from "@/lib/lighthouse";
 import { isLedgerUpdateId } from "@/lib/purchase/ledger-update-id";
 import { readBrowserBuyDraft, writeBrowserBuyDraft, type BuyDraft } from "@/lib/purchase/buy-draft";
+import { walletSwitchLeavesReceipt } from "@/lib/purchase/wallet-switch";
 import { uiErrorName } from "@/lib/ui-error-name";
 import { useDappContext } from "@/components/DappProvider";
 import {
@@ -479,6 +480,25 @@ export function BuyWizard() {
   }, [purchase]);
   const commitQuoteRef = useRef(commitQuote);
   commitQuoteRef.current = commitQuote;
+  const receiptPartyRef = useRef<string | null>(null);
+  const connectedPartyId = walletPrimaryAccount?.partyId ?? "";
+
+  useEffect(() => {
+    if (step !== "complete") {
+      receiptPartyRef.current = null;
+      return;
+    }
+    if (!connectedPartyId) return;
+    if (walletSwitchLeavesReceipt(receiptPartyRef.current, connectedPartyId)) {
+      receiptPartyRef.current = null;
+      purchase.clearOutcome();
+      setAgreed(false);
+      setJurisdictionConfirmed(false);
+      setStep("review");
+      return;
+    }
+    receiptPartyRef.current = connectedPartyId;
+  }, [connectedPartyId, purchase.clearOutcome, step]);
 
   const handleRetryQuote = async () => {
     setQuoteError(null);
