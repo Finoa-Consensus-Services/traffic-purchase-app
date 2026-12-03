@@ -207,6 +207,8 @@ export function BuyWizard() {
   const [lookingUp, setLookingUp] = useState(false);
   const [proxy, setProxy] = useState(false);
   const [step, setStep] = useState<Step>(restored?.step ?? "target");
+  const stepRef = useRef(step);
+  stepRef.current = step;
   const [furthestRailIndex, setFurthestRailIndex] = useState(() =>
     RAIL.indexOf(railStepFor(restored?.step ?? "target")),
   );
@@ -491,7 +493,9 @@ export function BuyWizard() {
           contractId !== (previous?.round?.contractId ?? null)))
     ) {
       setRoundBlocked(false);
-      purchase.clearOutcome();
+      // A finished receipt keeps its transaction link. A new round only
+      // clears a purchase that has not been confirmed yet.
+      if (stepRef.current !== "complete") purchase.clearOutcome();
     }
     setQuote(body);
     setQuoteRefreshError(null);
