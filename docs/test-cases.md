@@ -43,13 +43,14 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | Scan error mapping | Maps 401 to proxy-bearer vs public IP-allowlist guidance, HTML responses to refusal errors, and invalid JSON to `ScanError` with `/non-JSON/`. |
 | Disclosed contract normalization | Unwraps `.contract`, accepts both `snake_case` and `camelCase` fields, decodes percent-encoded `synchronizerId`, falls back to caller's synchronizer ID, and returns `null` when required fields are missing. |
 
-### Formatting, Validation, Links & Errors (`lib/amount-format.test.ts`, `lib/coin.test.ts`, `lib/devnet-banner.test.ts`, `lib/holdings.test.ts`, `lib/jurisdiction.test.ts`, `lib/lighthouse.test.ts`, `lib/local-preview.test.ts`, `lib/ui-error-name.test.ts`, `lib/validator/normalize-member-id.test.ts` — 17 cases)
+### Formatting, Validation, Links & Errors (`lib/amount-format.test.ts`, `lib/coin.test.ts`, `lib/devnet-banner.test.ts`, `lib/holdings.test.ts`, `lib/https-transport.test.ts`, `lib/jurisdiction.test.ts`, `lib/lighthouse.test.ts`, `lib/local-preview.test.ts`, `lib/ui-error-name.test.ts`, `lib/validator/normalize-member-id.test.ts` — 19 cases)
 | Module | Expected Result |
 | --- | --- |
 | `amount-format` | Groups thousands while preserving typed decimals, strips leading zeros and non-numeric chars, parses grouped strings (returning `NaN` for invalid/`Infinity`), and formats `CC` and `USD` to 2 decimals. |
 | `coin` | Parses high-precision Scan decimal strings accurately (`"235169.4182689366"`, `"0.0000000000"`). |
 | `devnet-banner` | Enables the Devnet banner when `APP_NETWORK=devnet` or a devnet `NEXT_PUBLIC_APP_ORIGIN` is configured, respects explicit `APP_NETWORK=mainnet` overrides, and defaults to `false` when unset. |
 | `holdings` | Prefers `total_available_coin`, exposes `unlocked`/`locked`/`asOfRound`, and returns zeroed summary when Scan returns no rows. |
+| `https-transport` | Redirects cleartext `devnet` and `app-devnet` requests to the same HTTPS path, ignores other hosts, and sends a one-day HSTS policy only on HTTPS. |
 | `jurisdiction` | `purchaseConfirmReady` returns `true` only when both `termsAccepted` and `jurisdictionConfirmed` are `true`. |
 | `lighthouse` | Routes mainnet to `lighthouse.cantonloop.com`, `.test.`/`testnet` to `lighthouse.testnet.cantonloop.com`, `.dev.`/`devnet` to `lighthouse.devnet.cantonloop.com`, and URL-encodes the update ID. |
 | `local-preview` | `isWalletUrl` accepts `http://` and `https://` URLs and rejects `javascript:`, `ftp:`, non-URL strings, and empty strings. |
