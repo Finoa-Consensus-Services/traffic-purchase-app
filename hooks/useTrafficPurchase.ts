@@ -25,6 +25,7 @@ import {
   formatInsufficientAmuletBalance,
   selectInputAmuletCids,
 } from "@/lib/purchase/amulet-ledger";
+import { subscribeWalletSignatureApproval } from "@/lib/dapp/signature-approval";
 import {
   submitPrepareExecute,
   type SubmitProvider,
@@ -472,7 +473,12 @@ export function useTrafficPurchase({
         prepareExecuteAndWait: session?.prepareExecuteAndWait,
         provider: (session?.provider as SubmitProvider | undefined) ?? null,
       };
-      const outcome = await submitPrepareExecute(primaryParams, status, submitOptions);
+      const stopSignatureWatch = subscribeWalletSignatureApproval(() => {
+        setPhase("Waiting for the submitted transaction…");
+      });
+      const outcome = await submitPrepareExecute(primaryParams, status, submitOptions).finally(
+        stopSignatureWatch,
+      );
 
       const pathLabel =
         "usedPath" in outcome && outcome.usedPath === "legacy-fallback"

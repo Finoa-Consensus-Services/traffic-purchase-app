@@ -23,6 +23,7 @@ import {
   type WalletAdapter,
 } from "@partylayer/core";
 import { wrapProviderFailure } from "@/lib/dapp/errors";
+import { reportWalletSignatureApproval } from "@/lib/dapp/signature-approval";
 import { reportWalletFailure } from "@/lib/dapp/wallet-interaction";
 
 type LoopClient = Pick<typeof loop, "getCip103Provider" | "init">;
@@ -220,6 +221,10 @@ export class LoopCip103Adapter implements WalletAdapter {
       throw new Error("Loop requires a CIP-0103 prepare-execute request.");
     }
 
+    const onTxChanged = (event: unknown) => {
+      reportWalletSignatureApproval(event);
+    };
+    provider.on("txChanged", onTxChanged);
     const result = await provider
       .request({
         method: "prepareExecuteAndWait",
@@ -228,6 +233,9 @@ export class LoopCip103Adapter implements WalletAdapter {
       .catch((error: unknown) => {
         reportWalletFailure("loop", "transaction preparation", error);
         throw wrapProviderFailure("loop", "transaction preparation", error);
+      })
+      .finally(() => {
+        provider.removeListener("txChanged", onTxChanged);
       });
     const executed = result.tx;
 

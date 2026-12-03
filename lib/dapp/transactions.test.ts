@@ -7,6 +7,7 @@ import type {
   StatusEvent,
   TxChangedEvent,
 } from "@canton-network/dapp-sdk";
+import { subscribeWalletSignatureApproval } from "./signature-approval";
 import {
   submitPrepareExecute,
   submitPrepareExecuteWithLegacyFallback,
@@ -333,4 +334,34 @@ test("submitPrepareExecuteWithLegacyFallback retries legacy only on unsupported 
   assert.equal(noFallback.ok, false);
   assert.equal(noFallback.usedPath, "primary");
   assert.equal(userRejectCalls, 1);
+});
+
+test("only a signed event that carries a signature reports wallet approval", async () => {
+  const approvals: string[] = [];
+  const stop = subscribeWalletSignatureApproval((commandId) => {
+    approvals.push(commandId);
+  });
+  const { provider, listenerCount } = createMockProvider(async (params, emit) => {
+    const commandId = params.commandId ?? "cmd-1";
+    emit({ status: "signed", commandId, payload: { signature: "cafebabe", signedBy: "", party: "alice::party" } });
+    emit({
+      status: "signed",
+      commandId,
+      payload: { signature: "cafebabe", signedBy: "participant", party: "alice::party" },
+    });
+    emit({
+      status: "executed",
+      commandId,
+      payload: { updateId: "1220abcd", completionOffset: 1 },
+    });
+  });
+
+  try {
+    const result = await submitPrepareExecute(baseParams, remoteStatus, { provider });
+    assert.equal(result.ok, true);
+    assert.deepEqual(approvals, ["cmd-1"]);
+    assert.equal(listenerCount(), 0);
+  } finally {
+    stop();
+  }
 });

@@ -14,6 +14,7 @@ import {
   PARTY_LAYER_SESSION_STORAGE_KEY,
 } from "@/lib/dapp/loop-cip103-adapter";
 import { resolveSubmittedUpdateId } from "@/lib/purchase/ledger-update-id";
+import { subscribeWalletSignatureApproval } from "@/lib/dapp/signature-approval";
 
 const account = {
   primary: true,
@@ -296,6 +297,57 @@ test("Loop completions lookup sends a plain resource its ledger proxy accepts", 
 
   assert.equal(resolved, updateId);
   assert.deepEqual(resources, ["/v2/commands/completions"]);
+});
+
+test("Loop reports a signature approval and ignores a signed status with no signature", async (t) => {
+  useBrowserEnvironment(t);
+  const approvals: string[] = [];
+  const stop = subscribeWalletSignatureApproval((commandId) => {
+    approvals.push(commandId);
+  });
+  const provider = new Cip103Provider({
+    connect: async () => ({
+      isConnected: true,
+      isNetworkConnected: true,
+    }),
+    getPrimaryAccount: async () => account,
+    getActiveNetwork: async () => ({ networkId: account.networkId }),
+    prepareExecuteAndWait: async (request) => {
+      provider.emit("txChanged", {
+        status: "signed",
+        commandId: request.commandId,
+      });
+      provider.emit("txChanged", {
+        status: "signed",
+        commandId: request.commandId,
+        payload: {
+          signature: "cafebabe",
+          signedBy: account.namespace,
+          party: account.partyId,
+        },
+      });
+      return {
+        tx: {
+          status: "executed",
+          commandId: request.commandId ?? "missing",
+          payload: { updateId: "update-42", completionOffset: 42 },
+        },
+      };
+    },
+  });
+  const adapter = createAdapter(provider);
+  await connectAdapter(adapter);
+  try {
+    await adapter.submitTransaction(context, session, {
+      signedTx: {
+        commandId: "traffic-purchase-42",
+        commands: [{ ExerciseCommand: { templateId: "pkg:Module:Template" } }],
+      },
+    });
+    assert.deepEqual(approvals, ["traffic-purchase-42"]);
+  } finally {
+    stop();
+  }
 });
 
 test("Loop CIP-0103 adapter signs, submits, and waits in one request", async (t) => {
