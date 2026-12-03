@@ -995,9 +995,17 @@ test("a saved validator stays after reload, can be renamed, reused, and removed"
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   await findValidator(page, MEMBER_ID);
   await expect(main(page).getByText("One validator found.")).toBeVisible();
-  await expect(main(page).getByText("Allowance")).toBeVisible();
-  await expect(main(page).getByText("Purchased")).toBeVisible();
-  await expect(main(page).getByText("Available")).toBeVisible();
+  const allowance = main(page).getByText("Allowance");
+  const available = main(page).getByText("Available");
+  await expect(allowance).toBeVisible();
+  await expect(main(page).getByText("Purchased")).toHaveCount(0);
+  await expect(available).toBeVisible();
+  const allowanceBox = await allowance.boundingBox();
+  const availableBox = await available.boundingBox();
+  expect(allowanceBox).not.toBeNull();
+  expect(availableBox).not.toBeNull();
+  expect(Math.abs(allowanceBox!.y - availableBox!.y)).toBeLessThan(2);
+  expect(availableBox!.x).toBeGreaterThan(allowanceBox!.x);
   await expect(main(page).getByText(MEMBER_ID, { exact: true })).toHaveCount(1);
 
   await page.getByRole("textbox", { name: "Save to address book" }).fill("North");

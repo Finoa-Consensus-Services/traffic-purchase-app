@@ -1020,13 +1020,9 @@ export function BuyWizard() {
                               <p className="font-bold">{formatBytes(member.totalLimit)}</p>
                             </div>
                             <div>
-                              <p className="text-sm text-ink-muted">Purchased</p>
-                              <p className="font-bold">{formatBytes(member.totalPurchased)}</p>
+                              <p className="text-sm text-ink-muted">Available</p>
+                              <p className="font-bold">{formatBytes(member.availableBytes)}</p>
                             </div>
-                          </div>
-                          <div>
-                            <p className="text-sm text-ink-muted">Available</p>
-                            <p className="font-bold">{formatBytes(member.availableBytes)}</p>
                           </div>
                           {member.availableBytes === 0 ? (
                             <p className="text-sm text-ink-muted">This validator has no traffic left to submit.</p>
