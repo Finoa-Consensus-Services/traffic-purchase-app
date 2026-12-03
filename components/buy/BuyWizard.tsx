@@ -914,7 +914,7 @@ export function BuyWizard() {
           id="purchase-step-panel"
           role="tabpanel"
           aria-labelledby={`purchase-tab-${railStep}`}
-          className={`rounded-xl border border-white/70 bg-surface panel-shadow ${step === "target" ? "p-5" : "p-6"}`}
+          className={`rounded-xl border border-white/70 bg-surface panel-shadow ${step === "target" ? "p-5" : "p-6"} ${walletOpen ? "[&_.text-danger]:invisible" : ""}`}
         >
           {step !== "target" && !quote && !quoteError ? (
             <p className="text-sm text-ink-muted">Reading the network quote…</p>
@@ -1245,7 +1245,7 @@ export function BuyWizard() {
 
           {step === "review" && quote && amountQuote && selected ? (
             <form
-              className="grid gap-6"
+              className="grid min-w-0 gap-6 wrap-anywhere [&>*]:min-w-0"
               onSubmit={(event) => {
                 event.preventDefault();
                 if (
@@ -1331,9 +1331,22 @@ export function BuyWizard() {
               <p className="text-sm text-ink">CC spent on traffic does not come back. The traffic stays with that validator.</p>
               <PathMenu value={purchase.pathMode} onChange={purchase.setPathMode} />
               {purchase.pathStatus && purchase.pathStatus.path !== "token-standard" ? (
-                <p className="text-sm text-ink-muted">
-                  {purchase.pathLabel}. {purchase.pathStatus.detail}
-                </p>
+                partyId ? (
+                  <p className="text-sm text-ink-muted">
+                    {purchase.pathLabel}. {purchase.pathStatus.detail}
+                  </p>
+                ) : (
+                  <div className="grid gap-2">
+                    <p className="text-sm text-ink-muted">Connect a wallet to use token transfer.</p>
+                    <button
+                      className={`${secondaryButton} w-fit`}
+                      type="button"
+                      onClick={() => setWalletOpen(true)}
+                    >
+                      Connect wallet
+                    </button>
+                  </div>
+                )
               ) : null}
               {networkDisconnected ? (
                 <p className="text-sm text-danger">
@@ -1393,7 +1406,7 @@ export function BuyWizard() {
                   </button>
                 </div>
               ) : null}
-              {purchase.pathStatus?.transferFactoryProbeError ? (
+              {partyId && purchase.pathStatus?.transferFactoryProbeError ? (
                 <div className="grid gap-2">
                   <p className="text-sm text-danger">{uiErrorName(purchase.pathStatus.transferFactoryProbeError)}</p>
                   <button

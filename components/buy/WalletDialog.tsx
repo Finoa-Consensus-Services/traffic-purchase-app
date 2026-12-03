@@ -51,6 +51,7 @@ export function WalletDialog({
   const [adding, setAdding] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [partyLayerOpen, setPartyLayerOpen] = useState(false);
+  const ignoreNextDialogClose = useRef(false);
   const connected = connection?.isConnected === true;
   const showChooser = !connected || switching;
   const wasConnected = useRef(connected);
@@ -69,9 +70,10 @@ export function WalletDialog({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
+    if (partyLayerOpen) return;
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
-  }, [open]);
+  }, [open, partyLayerOpen]);
 
   useEffect(() => {
     if (!open) {
@@ -81,8 +83,20 @@ export function WalletDialog({
     void refreshWallets();
   }, [open, refreshWallets]);
 
+  const handleDialogClose = () => {
+    if (ignoreNextDialogClose.current) {
+      ignoreNextDialogClose.current = false;
+      return;
+    }
+    onClose();
+  };
+
   const handleOpenPartyLayer = () => {
     setSwitching(false);
+    // Closing the native dialog would end the connect flow. The page stays in
+    // that flow until PartyLayer itself closes, so Review does not show a
+    // stale connection error behind the picker.
+    ignoreNextDialogClose.current = true;
     dialogRef.current?.close();
     setPartyLayerOpen(true);
   };
@@ -242,7 +256,7 @@ export function WalletDialog({
       ref={dialogRef}
       className="vt-dialog"
       aria-labelledby="wallet-dialog-title"
-      onClose={onClose}
+      onClose={handleDialogClose}
     >
       <div className="grid gap-5">
         <h2 id="wallet-dialog-title" className="text-[1.8rem] leading-tight font-bold tracking-tight text-primary">

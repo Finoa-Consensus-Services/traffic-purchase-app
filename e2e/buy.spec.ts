@@ -9,6 +9,7 @@ import {
   memberFixture,
   mockPurchaseApis,
   pricedQuote,
+  tokenStandardPathBody,
   type MemberFixture,
   type PurchaseApiOptions,
 } from "./network";
@@ -452,6 +453,74 @@ test("unknown submission reconciles before allowing another purchase", async ({ 
         .length ?? 0,
   );
   expect(prepareCalls).toBe(1);
+});
+
+test("the wallet picker hides review errors until it closes", async ({ page }) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)], approvedWallet, {
+    pathStatusError: { status: 503, error: "Purchase path offline" },
+  });
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await page.getByRole("button", { name: "Review" }).click();
+  const pathError = main(page).getByText("Purchase path offline");
+  await expect(pathError).toBeVisible();
+
+  await page.locator("header").getByRole("button", { name: /alice::1220/ }).click();
+  const wallet = page.getByRole("dialog", { name: "Wallet", exact: true });
+  await expect(wallet).toBeVisible();
+  await expect(pathError).toBeHidden();
+
+  await wallet.getByRole("button", { name: "Switch wallet" }).click();
+  const connect = page.getByRole("dialog", { name: "Connect wallet", exact: true });
+  await connect.getByRole("button", { name: "Connect Wallet", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Connect Wallet", exact: true })).toBeVisible();
+  await expect(pathError).toBeHidden();
+
+  await page.keyboard.press("Escape");
+  await expect(pathError).toBeVisible();
+});
+
+test("a dropped wallet on review stays inside the card", async ({ page }) => {
+  const party = `splice_traffic-manager::${"1".repeat(64)}abcd`;
+  const probeError =
+    "Connect a wallet (or set TRAFFIC_PURCHASE_PROBE_SENDER) so path detection can call transfer-factory with a real sender party.";
+  await openBuy(page, [memberFixture(MEMBER_ID)], approvedWallet, {
+    pathStatusBody: (sender) =>
+      sender
+        ? tokenStandardPathBody
+        : {
+            ok: true,
+            path: "legacy",
+            detail: `Using the reserved traffic-purchase receiver ${party}. See https://docs.canton.network/global-synchronizer/deployment/synchronizer-traffic#buying-traffic-with-a-token-standard-transfer. Transfer factory probe: ${probeError}`,
+            receiverPartyId: party,
+            transferFactoryAvailable: false,
+            transferFactoryProbeError: probeError,
+            transferFactoryPathUsed: null,
+            tokenStandardAvailable: false,
+          },
+  });
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await page.getByRole("button", { name: "Review" }).click();
+  await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
+  await expect(main(page).getByText(party)).toHaveCount(0);
+
+  await page.locator("header").getByRole("button", { name: /alice::1220/ }).click();
+  await page.getByRole("dialog", { name: "Wallet", exact: true }).getByRole("button", { name: "Disconnect" }).click();
+
+  await expect(main(page).getByText("Connect a wallet to use token transfer.")).toBeVisible();
+  await expect(main(page).getByText("From wallet")).toBeVisible();
+  await expect(main(page).getByText(probeError)).toHaveCount(0);
+  await expect(main(page).getByText(party)).toHaveCount(0);
+  await expect(main(page).getByRole("button", { name: "Retry transfer factory" })).toHaveCount(0);
+  await expect(page.locator("#purchase-step-panel")).toBeVisible();
+  const overflow = await page.locator("#purchase-step-panel").evaluate((card) => {
+    const summary = card.querySelector("[aria-label='Transfer']");
+    if (!(summary instanceof HTMLElement)) return 999;
+    return summary.getBoundingClientRect().right - card.getBoundingClientRect().right;
+  });
+  expect(overflow).toBeLessThanOrEqual(1);
+  await expect(main(page).getByRole("button", { name: "Connect wallet", exact: true })).toBeVisible();
 });
 
 test("disconnect clears the connected party", async ({ page }) => {
