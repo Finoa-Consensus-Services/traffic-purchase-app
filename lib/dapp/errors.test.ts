@@ -92,6 +92,23 @@ test("provider diagnostics identify the wallet phase and redact ledger identifie
   assert.doesNotMatch(diagnostic.summary, /alice::|00abcdef/);
 });
 
+test("provider diagnostics name each supported wallet", () => {
+  for (const [walletId, name] of [
+    ["console", "Console"],
+    ["send", "Send"],
+    ["nightly", "Nightly"],
+    ["bron", "Bron"],
+    ["vala", "Vala"],
+  ] as const) {
+    const diagnostic = providerFailureDiagnostic(
+      walletId,
+      "network readiness",
+      new Error("ledger request failed"),
+    );
+    assert.match(diagnostic.summary, new RegExp(`^${name} network readiness failed:`));
+  }
+});
+
 test("provider diagnostics remove URL credentials and encoded payloads", () => {
   const encoded = `Cg${"A".repeat(180)}`;
   const sanitized = sanitizeProviderErrorMessage(

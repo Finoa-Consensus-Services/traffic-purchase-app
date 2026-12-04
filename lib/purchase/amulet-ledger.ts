@@ -234,6 +234,20 @@ function interfaceFilterCumulative(interfaceId: string): Record<string, unknown>
   ];
 }
 
+function wildcardFilterCumulative(): Record<string, unknown>[] {
+  return [
+    {
+      identifierFilter: {
+        WildcardFilter: {
+          value: {
+            includeCreatedEventBlob: false,
+          },
+        },
+      },
+    },
+  ];
+}
+
 function templateFilterCumulative(templateId: string): Record<string, unknown>[] {
   return [
     {
@@ -315,6 +329,18 @@ function buildActiveContractsBodies(
     });
   }
 
+  bodies.push({
+    eventFormat: {
+      filtersByParty: {
+        [partyId]: {
+          cumulative: wildcardFilterCumulative(),
+        },
+      },
+      verbose: true,
+    },
+    activeAtOffset,
+  });
+
   // Retain deprecated requests only as a compatibility fallback for older
   // wallets/participants. Loop rejects these top-level fields.
   for (const interfaceId of [HOLDING_INTERFACE_ID, HOLDING_INTERFACE_ID_V2]) {
@@ -344,6 +370,18 @@ function buildActiveContractsBodies(
       activeAtOffset,
     });
   }
+
+  bodies.push({
+    filter: {
+      filtersByParty: {
+        [partyId]: {
+          cumulative: wildcardFilterCumulative(),
+        },
+      },
+    },
+    verbose: true,
+    activeAtOffset,
+  });
 
   return bodies;
 }

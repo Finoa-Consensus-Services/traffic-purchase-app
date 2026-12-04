@@ -25,6 +25,10 @@ import {
 import { wrapProviderFailure } from "@/lib/dapp/errors";
 import { reportWalletSignatureApproval } from "@/lib/dapp/signature-approval";
 import { reportWalletFailure } from "@/lib/dapp/wallet-interaction";
+import {
+  COMPLETIONS_QUERY,
+  COMPLETIONS_RESOURCE,
+} from "@/lib/purchase/ledger-update-id";
 
 type LoopClient = Pick<typeof loop, "getCip103Provider" | "init">;
 type BrowserStorage = Pick<Storage, "removeItem">;
@@ -53,6 +57,37 @@ export const clearLoopPartyLayerSession = (
     // A fresh in-memory connection can still be attempted when storage is blocked.
   }
 };
+
+type LoopLedgerParams = LedgerApiParams & {
+  query?: Record<string, unknown>;
+  path?: Record<string, unknown>;
+};
+
+/**
+ * Loop rejects a resource that already contains a query string. PartyLayer's
+ * bridge also drops `query` before this adapter sees it. Completions need
+ * that query as its own field, which is the shape Loop's CIP-0103 provider
+ * accepts.
+ */
+function ledgerRequestForLoop(params: LedgerApiParams): Cip103LedgerApiRequest {
+  const extra = params as LoopLedgerParams;
+  const resource = extra.resource.split("?")[0] ?? extra.resource;
+  const query =
+    resource === COMPLETIONS_RESOURCE
+      ? { ...COMPLETIONS_QUERY, ...(extra.query ?? {}) }
+      : extra.query;
+  return {
+    requestMethod: normalizeLedgerMethodLower(extra.requestMethod),
+    resource,
+    ...(extra.body === undefined
+      ? {}
+      : { body: ledgerApiBodyToObject(extra.body) }),
+    ...(query && Object.keys(query).length > 0 ? { query } : {}),
+    ...(extra.path && Object.keys(extra.path).length > 0
+      ? { path: extra.path }
+      : {}),
+  };
+}
 
 const LOOP_CAPABILITIES: CapabilityKey[] = [
   "connect",
@@ -256,13 +291,7 @@ export class LoopCip103Adapter implements WalletAdapter {
     _session: Session,
     params: LedgerApiParams,
   ): Promise<LedgerApiResult> {
-    const request: Cip103LedgerApiRequest = {
-      requestMethod: normalizeLedgerMethodLower(params.requestMethod),
-      resource: params.resource,
-      ...(params.body === undefined
-        ? {}
-        : { body: ledgerApiBodyToObject(params.body) }),
-    };
+    const request = ledgerRequestForLoop(params);
     const result = await this.requireProvider().request({
       method: "ledgerApi",
       params: request,

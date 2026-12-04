@@ -45,7 +45,7 @@ export function WalletDialog({
     removeSavedWallet,
     partyLayerEnabled,
   } = useDappContext();
-  const { totalCc, loading, error: balanceError } = useAmuletBalance();
+  const { totalCc, loading, error: balanceError, refresh } = useAmuletBalance();
   const [remoteLabel, setRemoteLabel] = useState("");
   const [remoteUrl, setRemoteUrl] = useState("");
   const [adding, setAdding] = useState(false);
@@ -324,6 +324,16 @@ export function WalletDialog({
                 onClick={handleReconnectLoop}
               >
                 Reconnect Loop
+              </button>
+            ) : null}
+            {balanceError ? (
+              <button
+                type="button"
+                className={status?.provider?.id === "loop" ? secondaryButton : primaryButton}
+                disabled={busy || loading}
+                onClick={() => void refresh()}
+              >
+                Check balance
               </button>
             ) : null}
             <button

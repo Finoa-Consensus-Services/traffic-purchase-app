@@ -258,6 +258,7 @@ test("Loop completions lookup sends a plain resource its ledger proxy accepts", 
   useBrowserEnvironment(t);
   const updateId = `1220${"ab".repeat(32)}`;
   const resources: string[] = [];
+  const queries: unknown[] = [];
   const provider = new Cip103Provider({
     connect: async () => ({
       isConnected: true,
@@ -267,6 +268,7 @@ test("Loop completions lookup sends a plain resource its ledger proxy accepts", 
     getActiveNetwork: async () => ({ networkId: account.networkId }),
     ledgerApi: async (request) => {
       resources.push(request.resource);
+      queries.push(request.query);
       if (request.resource.includes("?")) {
         throw new Cip103ProviderRpcError(-32002, "Ledger access unavailable");
       }
@@ -297,6 +299,20 @@ test("Loop completions lookup sends a plain resource its ledger proxy accepts", 
 
   assert.equal(resolved, updateId);
   assert.deepEqual(resources, ["/v2/commands/completions"]);
+  assert.deepEqual(queries, [
+    { limit: "100", stream_idle_timeout_ms: "500" },
+  ]);
+
+  const restored = await adapter.ledgerApi(context, session, {
+    requestMethod: "POST",
+    resource: "/v2/commands/completions?limit=1",
+  });
+  assert.equal(JSON.parse(restored.response)[0].completionResponse.Completion.value.updateId, updateId);
+  assert.deepEqual(resources.at(-1), "/v2/commands/completions");
+  assert.deepEqual(queries.at(-1), {
+    limit: "100",
+    stream_idle_timeout_ms: "500",
+  });
 });
 
 test("Loop reports a signature approval and ignores a signed status with no signature", async (t) => {

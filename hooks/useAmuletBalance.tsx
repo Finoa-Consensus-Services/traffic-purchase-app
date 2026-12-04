@@ -11,6 +11,10 @@ import {
   type ReactNode,
 } from "react";
 import type { LedgerApiParams } from "@canton-network/dapp-sdk";
+import {
+  canReadLedgerAccount,
+  ledgerAccountBlockReason,
+} from "@/lib/dapp/account-readiness";
 import { dappLog, dappWarn } from "@/lib/dapp/client-log";
 import { fetchAmuletBalanceCc } from "@/lib/purchase/amulet-ledger";
 import { useDappContext } from "@/components/DappProvider";
@@ -33,11 +37,11 @@ export function AmuletBalanceProvider({ children }: { children: ReactNode }) {
   const requestGeneration = useRef(0);
 
   const partyId = primaryAccount?.partyId;
+  const blockReason = ledgerAccountBlockReason(primaryAccount);
   const canQuery =
     connection?.isConnected === true &&
     connection.isNetworkConnected !== false &&
-    primaryAccount?.status === "allocated" &&
-    !!partyId;
+    canReadLedgerAccount(primaryAccount);
 
   const refresh = useCallback(async () => {
     const generation = ++requestGeneration.current;
@@ -51,7 +55,8 @@ export function AmuletBalanceProvider({ children }: { children: ReactNode }) {
     }
     if (!canQuery || !partyId) {
       setTotalCc(null);
-      setError(null);
+      setError(blockReason);
+      setLoading(false);
       return;
     }
     setLoading(true);
@@ -86,7 +91,7 @@ export function AmuletBalanceProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     }
-  }, [canQuery, ledgerApi, partyId, previewCc]);
+  }, [blockReason, canQuery, ledgerApi, partyId, previewCc]);
 
   useEffect(() => {
     void refresh();

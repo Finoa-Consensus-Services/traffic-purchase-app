@@ -36,6 +36,7 @@ import {
   recoverLedgerUpdateId,
   waitForPurchaseConfirmation,
 } from "@/lib/purchase/wait-for-purchase-confirmation";
+import { canReadLedgerAccount } from "@/lib/dapp/account-readiness";
 import { useDappContext } from "@/components/DappProvider";
 import { useAmuletBalance } from "@/hooks/useAmuletBalance";
 import { legacyBuyMemberTrafficInputMinCc } from "@/lib/purchase/legacy-input-buffer";
@@ -247,8 +248,7 @@ export function useTrafficPurchase({
   const canPurchase =
     connection?.isConnected === true &&
     connection.isNetworkConnected !== false &&
-    primaryAccount?.status === "allocated" &&
-    Boolean(primaryAccount.partyId) &&
+    canReadLedgerAccount(primaryAccount) &&
     Boolean(memberId) &&
     Boolean(context) &&
     Boolean(rates) &&
