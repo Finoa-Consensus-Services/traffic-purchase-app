@@ -426,8 +426,8 @@ test("unknown submission reconciles before allowing another purchase", async ({ 
   await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
   await expect(main(page).getByText(/Submission status is unknown/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Check status" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start over" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open wallet settings" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Start over" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Open wallet settings" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
 
   await page.evaluate(() => {

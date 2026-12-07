@@ -39,7 +39,8 @@ import { AnimatedCc } from "@/components/buy/AnimatedCc";
 import { QuoteCountdown } from "@/components/buy/QuoteCountdown";
 import { SavedValidatorList } from "@/components/buy/SavedValidatorList";
 import { WalletDialog } from "@/components/buy/WalletDialog";
-import { lighthouseTransactionUrl } from "@/lib/lighthouse";
+import { lighthousePartyUrl, lighthouseTransactionUrl } from "@/lib/lighthouse";
+import { readBrowserPendingSubmission } from "@/lib/purchase/pending-submission";
 import { isLedgerUpdateId } from "@/lib/purchase/ledger-update-id";
 import { readBrowserBuyDraft, writeBrowserBuyDraft, type BuyDraft } from "@/lib/purchase/buy-draft";
 import { walletSwitchLeavesReceipt } from "@/lib/purchase/wallet-switch";
@@ -192,6 +193,7 @@ function shortParty(account: string) {
 export function BuyWizard() {
   const { primaryAccount: walletPrimaryAccount } = useDappContext();
   const windowRef = useSmoothSize<HTMLDivElement>();
+  const [restoredPending] = useState(() => readBrowserPendingSubmission());
   const [restored] = useState<BuyDraft | null>(() => readBrowserBuyDraft());
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -206,11 +208,13 @@ export function BuyWizard() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
   const [proxy, setProxy] = useState(false);
-  const [step, setStep] = useState<Step>(restored?.step ?? "target");
+  const [step, setStep] = useState<Step>(
+    restoredPending ? "processing" : (restored?.step ?? "target"),
+  );
   const stepRef = useRef(step);
   stepRef.current = step;
   const [furthestRailIndex, setFurthestRailIndex] = useState(() =>
-    RAIL.indexOf(railStepFor(restored?.step ?? "target")),
+    RAIL.indexOf(railStepFor(restoredPending ? "processing" : (restored?.step ?? "target"))),
   );
   const [mode, setMode] = useState<AmountMode>(restored?.mode ?? "bytes");
   const [rawAmount, setRawAmount] = useState(restored?.rawAmount ?? "");
@@ -1484,6 +1488,25 @@ export function BuyWizard() {
                   Open wallet
                 </a>
               ) : null}
+              {purchase.outcomeUnknown && purchase.pendingSubmission ? (
+                <dl className="grid gap-3 rounded-md bg-surface-sunken p-4">
+                  <ReviewRow
+                    label="Wallet"
+                    value={purchase.pendingSubmission.partyId}
+                    href={
+                      quote
+                        ? lighthousePartyUrl(purchase.pendingSubmission.partyId, quote.scanBaseUrl)
+                        : undefined
+                    }
+                    mono
+                  />
+                  <ReviewRow label="Validator" value={purchase.pendingSubmission.memberId} mono />
+                  <ReviewRow
+                    label="Traffic"
+                    value={formatBytes(purchase.pendingSubmission.requestedBytes)}
+                  />
+                </dl>
+              ) : null}
               {purchase.outcomeUnknown ? (
                 <div className="grid gap-3">
                   <button
@@ -1497,15 +1520,9 @@ export function BuyWizard() {
                   <button
                     className={secondaryButton}
                     type="button"
-                    onClick={() => {
-                      purchase.clearOutcome();
-                      setAgreed(false);
-                      setJurisdictionConfirmed(false);
-                      setFurthestRailIndex(0);
-                      setStep("target");
-                    }}
+                    onClick={() => setWalletOpen(true)}
                   >
-                    Start over
+                    Open wallet settings
                   </button>
                 </div>
               ) : null}
