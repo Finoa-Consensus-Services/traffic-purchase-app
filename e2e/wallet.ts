@@ -43,8 +43,40 @@ export async function installFakeWallet(
     const partyId = "alice::1220abcd1234ef";
     const networkId = initial.networkId ?? "global-domain::1220abcd";
     const view = window as WalletWindow;
+    const rpcKey = "playwright-rpc";
+    const prepareKey = "playwright-last-prepare";
     view.__playwrightWallet = initial;
-    view.__playwrightRpc = [];
+    try {
+      const savedRpc = sessionStorage.getItem(rpcKey);
+      const parsed = savedRpc ? (JSON.parse(savedRpc) as unknown) : [];
+      view.__playwrightRpc = Array.isArray(parsed)
+        ? parsed.filter((method): method is string => typeof method === "string")
+        : [];
+    } catch {
+      view.__playwrightRpc = [];
+    }
+    try {
+      const savedPrepare = sessionStorage.getItem(prepareKey);
+      if (savedPrepare) view.__playwrightLastPrepare = JSON.parse(savedPrepare) as unknown;
+    } catch {
+      // A blocked session still records this page's calls in memory.
+    }
+    const rememberRpc = (method: string) => {
+      view.__playwrightRpc = [...(view.__playwrightRpc ?? []), method];
+      try {
+        sessionStorage.setItem(rpcKey, JSON.stringify(view.__playwrightRpc));
+      } catch {
+        // The in-page array still counts calls made before a reload.
+      }
+    };
+    const rememberPrepare = (params: unknown) => {
+      view.__playwrightLastPrepare = params;
+      try {
+        sessionStorage.setItem(prepareKey, JSON.stringify(params));
+      } catch {
+        // Confirmation after reload falls back to the ledger when this write is blocked.
+      }
+    };
 
     const settings = () => view.__playwrightWallet ?? initial;
 
@@ -162,7 +194,7 @@ export async function installFakeWallet(
       if (!request || request.id == null || !request.method) {
         return;
       }
-      view.__playwrightRpc?.push(request.method);
+      rememberRpc(request.method);
       const params = request.params ?? {};
 
       if (request.method === "connect") {
@@ -242,7 +274,7 @@ export async function installFakeWallet(
         return;
       }
       if (request.method === "prepareExecute" || request.method === "prepareExecuteAndWait") {
-        view.__playwrightLastPrepare = params;
+        rememberPrepare(params);
         const decision = settings().decision;
         if (decision === "hang") {
           return;

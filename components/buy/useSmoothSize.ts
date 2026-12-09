@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { grownDialogTop } from "@/lib/disclosure-motion";
 
 const EASE = "0.5s cubic-bezier(0.4, 0, 0.2, 1)";
 const DURATION_MS = 500;
@@ -42,12 +43,24 @@ export function useSmoothSize<T extends HTMLElement>() {
   const generation = useRef(0);
   const onEnd = useRef<((event: TransitionEvent) => void) | null>(null);
 
+  const sync = useCallback(() => {
+    const el = ref.current;
+    if (!el || animating.current) return;
+    if (el.getClientRects().length === 0) return;
+    size.current = el.offsetHeight;
+  }, []);
+
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || el.getClientRects().length === 0) return;
     el.style.overflowAnchor = "none";
 
     const next = naturalHeight(el);
+    // The wallet disclosure animates its own height and pins the top.
+    if (el.dataset.smoothLock === "true") {
+      size.current = next;
+      return;
+    }
     if (size.current === null) {
       size.current = next;
       return;
@@ -134,8 +147,13 @@ export function useSmoothSize<T extends HTMLElement>() {
     el.style.height = `${from}px`;
     // Commit the start height before the transition so the change interpolates.
     void el.offsetHeight;
-    el.style.transition = `height ${EASE}`;
+    const pinnedTop =
+      el.dataset.smoothPin === "true"
+        ? grownDialogTop(el.getBoundingClientRect().top, next, window.innerHeight)
+        : null;
+    el.style.transition = pinnedTop === null ? `height ${EASE}` : `height ${EASE}, top ${EASE}`;
     el.style.height = `${next}px`;
+    if (pinnedTop !== null) el.style.top = `${pinnedTop}px`;
 
     const clear = (event: TransitionEvent) => {
       if (event.target !== el || event.propertyName !== "height") return;
@@ -145,6 +163,18 @@ export function useSmoothSize<T extends HTMLElement>() {
     el.addEventListener("transitionend", clear);
     fallback.current = window.setTimeout(finish, DURATION_MS + 80);
   });
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (animating.current) return;
+      if (el.getClientRects().length === 0) return;
+      size.current = el.offsetHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -166,5 +196,5 @@ export function useSmoothSize<T extends HTMLElement>() {
     };
   }, []);
 
-  return ref;
+  return { ref, sync };
 }

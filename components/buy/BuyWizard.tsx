@@ -39,7 +39,8 @@ import { AnimatedCc } from "@/components/buy/AnimatedCc";
 import { QuoteCountdown } from "@/components/buy/QuoteCountdown";
 import { SavedValidatorList } from "@/components/buy/SavedValidatorList";
 import { WalletDialog } from "@/components/buy/WalletDialog";
-import { lighthouseTransactionUrl } from "@/lib/lighthouse";
+import { lighthousePartyUrl, lighthouseTransactionUrl } from "@/lib/lighthouse";
+import { readBrowserPendingSubmission } from "@/lib/purchase/pending-submission";
 import { isLedgerUpdateId } from "@/lib/purchase/ledger-update-id";
 import { readBrowserBuyDraft, writeBrowserBuyDraft, type BuyDraft } from "@/lib/purchase/buy-draft";
 import { uiErrorName } from "@/lib/ui-error-name";
@@ -170,8 +171,9 @@ function shortParty(account: string) {
 
 export function BuyWizard() {
   const { primaryAccount: walletPrimaryAccount } = useDappContext();
-  const windowRef = useSmoothSize<HTMLDivElement>();
+  const { ref: windowRef } = useSmoothSize<HTMLDivElement>();
   const [restored] = useState<BuyDraft | null>(() => readBrowserBuyDraft());
+  const [restoredPending] = useState(() => readBrowserPendingSubmission());
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [domainId, setDomainId] = useState(restored?.domainId ?? "");
@@ -185,9 +187,11 @@ export function BuyWizard() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
   const [proxy, setProxy] = useState(false);
-  const [step, setStep] = useState<Step>(restored?.step ?? "target");
+  const [step, setStep] = useState<Step>(
+    restoredPending ? "processing" : (restored?.step ?? "target"),
+  );
   const [furthestRailIndex, setFurthestRailIndex] = useState(() =>
-    RAIL.indexOf(railStepFor(restored?.step ?? "target")),
+    RAIL.indexOf(railStepFor(restoredPending ? "processing" : (restored?.step ?? "target"))),
   );
   const [mode, setMode] = useState<AmountMode>(restored?.mode ?? "bytes");
   const [rawAmount, setRawAmount] = useState(restored?.rawAmount ?? "");
@@ -260,9 +264,16 @@ export function BuyWizard() {
     });
   }, [domainId, lookupQuery, members, mode, rawAmount, requestedBytes, selectedMemberId, step]);
 
+  const [trafficReading, setTrafficReading] = useState(false);
+  const [trafficNote, setTrafficNote] = useState<string | null>(null);
+  const trafficPollRef = useRef(0);
+
   async function onLookup(query: string = lookupQuery) {
     const nextQuery = query.trim();
     if (query !== lookupQuery) setLookupQuery(query);
+    trafficPollRef.current += 1;
+    setTrafficReading(false);
+    setTrafficNote(null);
     setLookingUp(true);
     setFurthestRailIndex(0);
     setLookupError(null);
@@ -419,6 +430,64 @@ export function BuyWizard() {
     setRoundBlocked(true);
   }, []);
 
+  const refreshValidatorTraffic = useCallback(async () => {
+    const memberId = selectedMemberId;
+    const bought = requestedBytes ?? 0;
+    const current = members.find((member) => member.memberId === memberId);
+    const baselinePurchased = current?.totalPurchased ?? 0;
+    const baselineLimit = current?.totalLimit ?? 0;
+    if (!memberId || !domainId || bought <= 0) return;
+    const generation = trafficPollRef.current + 1;
+    trafficPollRef.current = generation;
+    setTrafficReading(true);
+    setTrafficNote(null);
+    const deadline = Date.now() + 60_000;
+    let latest: MemberTraffic | null = null;
+    try {
+      while (trafficPollRef.current === generation && Date.now() <= deadline) {
+        try {
+          const response = await fetch("/api/lookup", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ query: memberId, domainId }),
+          });
+          if (trafficPollRef.current !== generation) return;
+          if (response.ok) {
+            const body = (await response.json()) as
+              | { ok: true; members: MemberTraffic[] }
+              | { ok?: false };
+            if ("ok" in body && body.ok) {
+              const member = body.members.find((row) => row.memberId === memberId);
+              if (member) {
+                latest = member;
+                setMembers((rows) =>
+                  rows.map((row) => (row.memberId === member.memberId ? member : row)),
+                );
+                if (member.totalPurchased >= baselinePurchased + bought) break;
+              }
+            }
+          }
+        } catch {
+          if (trafficPollRef.current !== generation) return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+      }
+    } finally {
+      if (trafficPollRef.current === generation) {
+        setTrafficReading(false);
+        if (
+          latest &&
+          latest.totalPurchased > baselinePurchased &&
+          latest.totalLimit <= baselineLimit
+        ) {
+          setTrafficNote(
+            "The sequencer allowance follows the on-chain total once the super validators apply it.",
+          );
+        }
+      }
+    }
+  }, [domainId, members, requestedBytes, selectedMemberId]);
+
   const purchase = useTrafficPurchase({
     domainId,
     memberId: selectedMemberId,
@@ -426,6 +495,9 @@ export function BuyWizard() {
     bytes: requestedBytes != null ? String(requestedBytes) : "",
     roundContractId,
     onQuoteStale: handleQuoteStale,
+    onPurchased: () => {
+      void refreshValidatorTraffic();
+    },
   });
   const quoteRef = useRef(quote);
   const requestedBytesRef = useRef(requestedBytes);
@@ -568,7 +640,7 @@ export function BuyWizard() {
       : 0;
 
   function onNetworkChange(next: string) {
-    if (next === domainId) {
+    if (next === domainId || purchase.pendingSubmission) {
       return;
     }
     setDomainId(next);
@@ -1428,6 +1500,25 @@ export function BuyWizard() {
                   Open wallet
                 </a>
               ) : null}
+              {purchase.outcomeUnknown && purchase.pendingSubmission ? (
+                <dl className="grid gap-3 rounded-md bg-surface-sunken p-4">
+                  <ReviewRow
+                    label="Wallet"
+                    value={purchase.pendingSubmission.partyId}
+                    href={
+                      quote
+                        ? lighthousePartyUrl(purchase.pendingSubmission.partyId, quote.scanBaseUrl)
+                        : undefined
+                    }
+                    mono
+                  />
+                  <ReviewRow label="Validator" value={purchase.pendingSubmission.memberId} mono />
+                  <ReviewRow
+                    label="Traffic"
+                    value={formatBytes(purchase.pendingSubmission.requestedBytes)}
+                  />
+                </dl>
+              ) : null}
               {purchase.outcomeUnknown ? (
                 <div className="grid gap-3">
                   <button
@@ -1500,6 +1591,8 @@ export function BuyWizard() {
               <dl className="grid gap-3 rounded-md bg-surface-sunken p-4">
                 <ReviewRow label="Validator" value={selected.memberId} mono />
                 <ReviewRow label="Traffic" value={formatBytes(amountQuote.bytes)} />
+                <ReviewRow label="Purchased" value={formatBytes(selected.totalPurchased)} />
+                <ReviewRow label="Allowance" value={formatBytes(selected.totalLimit)} />
                 <ReviewRow label="CC removed" value={formatCc(payCc)} />
                 <ReviewRow
                   label="Traffic balance"
@@ -1530,6 +1623,10 @@ export function BuyWizard() {
                   mono
                 />
               </dl>
+              {trafficReading ? (
+                <p className="text-sm text-ink-muted">Reading the on-chain total…</p>
+              ) : null}
+              {trafficNote ? <p className="text-sm text-ink-muted">{trafficNote}</p> : null}
               <button
                 className={primaryButton}
                 type="button"

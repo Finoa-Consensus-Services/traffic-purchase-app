@@ -30,6 +30,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - A timeout, disconnect, missing callback, or malformed response after submission is
   an unknown outcome. Do not submit again until ledger reconciliation proves the
   first command did not execute.
+- Persist a pending submission before opening the wallet. A reload must restore
+  Processing, and every outcome (unknown, approval still open, confirmed, expired)
+  needs a reload test.
 - Prefer PartyLayer receipts and `tx:status` events. Use ledger completion lookup
   next, and use Loop Data only as a final confirmation fallback.
 - Loop signs and submits in `prepareExecute`/`prepareExecuteAndWait`; do not require a

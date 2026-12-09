@@ -198,7 +198,7 @@ function tokenStandardTransferContext(body: {
         amount: String(body.ccAmount ?? 0),
         instrumentId: { admin: "DSO::1220dso", id: "Amulet" },
         requestedAt: "2026-01-01T00:00:00.000Z",
-        executeBefore: "2026-01-02T00:00:00.000Z",
+        executeBefore: "2099-01-02T00:00:00.000Z",
         inputHoldingCids: body.inputHoldingCids ?? [],
         meta: {
           values: {

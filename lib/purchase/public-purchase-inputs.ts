@@ -1,4 +1,4 @@
-import { fetchMigrationId } from "@/lib/purchase/network-info";
+import { fetchDomainMigrationId } from "@/lib/purchase/fetch-scan-context";
 import {
   fetchRegistryReference,
   type RegistryReference,
@@ -15,14 +15,14 @@ export function resetPublicPurchaseInputsCacheForTests(): void {
   cache = null;
 }
 
-/** DSO, synchronizer, and migration id from public endpoints. No Scan and no token. */
+/** DSO and synchronizer from the transfer registry. Migration id from Scan. */
 export async function loadPublicPurchaseInputs(): Promise<PublicPurchaseInputs> {
   if (cache && Date.now() - cache.at < CACHE_MS) {
     return cache.value;
   }
   const [reference, migrationId] = await Promise.all([
     fetchRegistryReference(),
-    fetchMigrationId(),
+    fetchDomainMigrationId(),
   ]);
   const value = { ...reference, migrationId };
   cache = { at: Date.now(), value };

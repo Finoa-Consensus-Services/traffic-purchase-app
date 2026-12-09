@@ -7,14 +7,14 @@ import { GET } from "./route";
 const originalFetch = globalThis.fetch;
 const originalUiFixtures = process.env.UI_FIXTURES;
 const originalRegistry = process.env.TRANSFER_REGISTRY_BASE_URL;
-const originalInfo = process.env.NETWORK_INFO_URL;
+const originalScan = process.env.SCAN_BASE_URL;
 
 beforeEach(() => {
   resetPublicPurchaseInputsCacheForTests();
   resetRegistryAuthCacheForTests();
   delete process.env.UI_FIXTURES;
   process.env.TRANSFER_REGISTRY_BASE_URL = "https://scan.example";
-  process.env.NETWORK_INFO_URL = "https://info.example/info";
+  process.env.SCAN_BASE_URL = "https://scan.example/api/scan";
 });
 
 afterEach(() => {
@@ -25,16 +25,16 @@ afterEach(() => {
   else process.env.UI_FIXTURES = originalUiFixtures;
   if (originalRegistry === undefined) delete process.env.TRANSFER_REGISTRY_BASE_URL;
   else process.env.TRANSFER_REGISTRY_BASE_URL = originalRegistry;
-  if (originalInfo === undefined) delete process.env.NETWORK_INFO_URL;
-  else process.env.NETWORK_INFO_URL = originalInfo;
+  if (originalScan === undefined) delete process.env.SCAN_BASE_URL;
+  else process.env.SCAN_BASE_URL = originalScan;
 });
 
 test("GET /api/purchase/path-status forwards x-probe-sender and synchronizerId", async () => {
   let seenProbeSender: string | null = null;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url.includes("info.example")) {
-      return new Response(JSON.stringify({ sv: { migration_id: 1 } }), { status: 200 });
+    if (url.includes("/v0/migrations/last")) {
+      return new Response(JSON.stringify({ migration_id: 1 }), { status: 200 });
     }
     const body = JSON.parse(String(init?.body ?? "{}")) as {
       excludeDebugFields?: boolean;

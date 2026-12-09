@@ -8,13 +8,13 @@ import {
 
 const originalFetch = globalThis.fetch;
 const originalRegistry = process.env.TRANSFER_REGISTRY_BASE_URL;
-const originalInfo = process.env.NETWORK_INFO_URL;
+const originalScan = process.env.SCAN_BASE_URL;
 
 beforeEach(() => {
   resetPublicPurchaseInputsCacheForTests();
   resetRegistryAuthCacheForTests();
   process.env.TRANSFER_REGISTRY_BASE_URL = "https://scan.example";
-  process.env.NETWORK_INFO_URL = "https://info.example/info";
+  process.env.SCAN_BASE_URL = "https://scan.example/api/scan";
 });
 
 afterEach(() => {
@@ -23,8 +23,8 @@ afterEach(() => {
   resetRegistryAuthCacheForTests();
   if (originalRegistry === undefined) delete process.env.TRANSFER_REGISTRY_BASE_URL;
   else process.env.TRANSFER_REGISTRY_BASE_URL = originalRegistry;
-  if (originalInfo === undefined) delete process.env.NETWORK_INFO_URL;
-  else process.env.NETWORK_INFO_URL = originalInfo;
+  if (originalScan === undefined) delete process.env.SCAN_BASE_URL;
+  else process.env.SCAN_BASE_URL = originalScan;
 });
 
 test("loadPublicPurchaseInputs caches results until reset", async () => {
@@ -32,8 +32,8 @@ test("loadPublicPurchaseInputs caches results until reset", async () => {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     fetchCount += 1;
     const url = String(input);
-    if (url.includes("info.example")) {
-      return new Response(JSON.stringify({ sv: { migration_id: 3 } }), { status: 200 });
+    if (url.includes("/v0/migrations/last")) {
+      return new Response(JSON.stringify({ migration_id: 3 }), { status: 200 });
     }
     return new Response(
       JSON.stringify({

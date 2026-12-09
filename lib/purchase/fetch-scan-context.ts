@@ -22,6 +22,28 @@ function readString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
+/** Scan `GET /v0/migrations/last` returns the domain migration the traffic sum uses. */
+export function readDomainMigrationId(payload: unknown): number {
+  if (
+    !isRecord(payload) ||
+    typeof payload.migration_id !== "number" ||
+    !Number.isInteger(payload.migration_id)
+  ) {
+    throw new Error("Scan did not return a migration id");
+  }
+  return payload.migration_id;
+}
+
+export async function fetchDomainMigrationId(token?: string): Promise<number> {
+  if (isScanProxy()) {
+    throw new ScanError(
+      404,
+      "Purchase context requires a full Scan API, not the scan proxy.",
+    );
+  }
+  return readDomainMigrationId(await scanGet("/v0/migrations/last", token));
+}
+
 export async function fetchPurchaseContext(
   token: string | undefined,
   options?: { synchronizerId?: string | null },
@@ -91,13 +113,7 @@ export async function fetchPurchaseContext(
     );
   }
 
-  const migrationId =
-    isRecord(migration) && typeof migration.migration_id === "number"
-      ? migration.migration_id
-      : null;
-  if (migrationId === null) {
-    throw new Error("Scan did not return a migration id");
-  }
+  const migrationId = readDomainMigrationId(migration);
 
   const dsoPartyId = isRecord(dsoPayload)
     ? readString(dsoPayload.dso_party_id) ?? readString(dsoPayload.party_id)

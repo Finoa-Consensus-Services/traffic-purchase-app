@@ -43,15 +43,16 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | Scan error mapping | Maps 401 to proxy-bearer vs public IP-allowlist guidance, HTML responses to refusal errors, and invalid JSON to `ScanError` with `/non-JSON/`. |
 | Disclosed contract normalization | Unwraps `.contract`, accepts both `snake_case` and `camelCase` fields, decodes percent-encoded `synchronizerId`, falls back to caller's synchronizer ID, and returns `null` when required fields are missing. |
 
-### Formatting, Validation, Links & Errors (`lib/amount-format.test.ts`, `lib/coin.test.ts`, `lib/devnet-banner.test.ts`, `lib/holdings.test.ts`, `lib/jurisdiction.test.ts`, `lib/lighthouse.test.ts`, `lib/local-preview.test.ts`, `lib/ui-error-name.test.ts`, `lib/validator/normalize-member-id.test.ts` — 17 cases)
+### Formatting, Validation, Links & Errors (`lib/amount-format.test.ts`, `lib/coin.test.ts`, `lib/devnet-banner.test.ts`, `lib/holdings.test.ts`, `lib/https-transport.test.ts`, `lib/jurisdiction.test.ts`, `lib/lighthouse.test.ts`, `lib/local-preview.test.ts`, `lib/ui-error-name.test.ts`, `lib/validator/normalize-member-id.test.ts` — 19 cases)
 | Module | Expected Result |
 | --- | --- |
 | `amount-format` | Groups thousands while preserving typed decimals, strips leading zeros and non-numeric chars, parses grouped strings (returning `NaN` for invalid/`Infinity`), and formats `CC` and `USD` to 2 decimals. |
 | `coin` | Parses high-precision Scan decimal strings accurately (`"235169.4182689366"`, `"0.0000000000"`). |
 | `devnet-banner` | Enables the Devnet banner when `APP_NETWORK=devnet` or a devnet `NEXT_PUBLIC_APP_ORIGIN` is configured, respects explicit `APP_NETWORK=mainnet` overrides, and defaults to `false` when unset. |
 | `holdings` | Prefers `total_available_coin`, exposes `unlocked`/`locked`/`asOfRound`, and returns zeroed summary when Scan returns no rows. |
+| `https-transport` | Redirects cleartext `devnet` and `app-devnet` requests to the same HTTPS path, ignores other hosts, and sends a one-day HSTS policy only on HTTPS. |
 | `jurisdiction` | `purchaseConfirmReady` returns `true` only when both `termsAccepted` and `jurisdictionConfirmed` are `true`. |
-| `lighthouse` | Routes mainnet to `lighthouse.cantonloop.com`, `.test.`/`testnet` to `lighthouse.testnet.cantonloop.com`, `.dev.`/`devnet` to `lighthouse.devnet.cantonloop.com`, and URL-encodes the update ID. |
+| `lighthouse` | Routes mainnet to `lighthouse.cantonloop.com`, `.test.`/`testnet` to `lighthouse.testnet.cantonloop.com`, `.dev.`/`devnet` to `lighthouse.devnet.cantonloop.com`, and URL-encodes the update ID and party ID. |
 | `local-preview` | `isWalletUrl` accepts `http://` and `https://` URLs and rejects `javascript:`, `ftp:`, non-URL strings, and empty strings. |
 | `ui-error-name` | Extracts short error names from JSON `{ "error": "Name: detail" }` bodies, handles plain Scan dumps (`"Scan 502 on ..."`), returns `"ScanError"` on empty dumps, and preserves plain messages. |
 | `normalize-member-id` | Prefixes bare participant IDs with `PAR::`, leaves `PAR::` and `MED::` unchanged, and distinguishes member prefixes from party IDs. |
@@ -89,7 +90,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 3. Unit Tests — Traffic Purchase Pipeline (`lib/purchase/*.test.ts` — 81 cases)
+## 3. Unit Tests — Traffic Purchase Pipeline (`lib/purchase/*.test.ts` — 85 cases)
 
 | File | Scenarios Covered | Expected Result |
 | --- | --- | --- |
@@ -100,7 +101,8 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | `fetch-external-party-config.test.ts` (4) | Parsing external-party config fixture, falling back to open-round `amuletPrice` or returning `null` when absent, `parseOpenMiningRoundPricingSnapshot`, `fetchPricingSnapshot` fallback from external-party 404 to `AmuletRules`, and scan-proxy `GET` endpoint routing. | Selects external-party config when available, derives `validUntil` from `opensAt + tickDuration`, leaves `validUntil` null when the tick duration is non-positive, and switches to `GET` endpoints on scan-proxy. |
 | `external-party-transfer-pricing.test.ts` (2) | Reading `amuletPrice`, `trafficPrice`, and `minTrafficTopupAmount` from the disclosed `ExternalPartyConfigState`; rejecting an `OpenMiningRound` as a substitute. | Uses the exact pricing state referenced by the transfer command. |
 | `quote-validity.test.ts` (4) | `opensAt + tickDuration` validity, missing or malformed timing, ready/warning/blocked/expired boundaries, submission gate without a round contract, and countdown copy. | The CC quote expires one tick after its round opens, blocks submission for the final 10 seconds, and fails closed when timing is unusable. |
-| `buy-draft.test.ts` (3) | Saving and reloading the buy step, mapping an in-flight purchase back to Review, and ignoring broken JSON. | A browser refresh can reopen the same step, network, validator, and traffic amount. |
+| `buy-draft.test.ts` (3) | Saving and reloading the buy step, mapping an in-flight purchase back to Review, and ignoring broken JSON. | A browser refresh can reopen the same step, network, validator, and traffic amount. The pending-submission record, not this draft, restores Processing. |
+| `pending-submission.test.ts` (4) | Round-trip of a pending command, broken JSON, blocked storage, `executeBefore` grace, the 24-hour legacy deadline, and reading `executeBefore` from a prepared transfer. | A reload can restore the same command, and an expired record can be told apart from one that is still open. |
 | `fetch-scan-context.test.ts` (3) | Rejecting scan-proxy with `404 ScanError`, assembling disclosed contracts / `migrationId` / `dsoPartyId` (including `party_id` fallback), rejecting synchronizer mismatches and missing blobs/migration/DSO fields. | Guarantees disclosed contracts match the requested synchronizer before returning `PurchaseContext`. |
 | `fetch-transfer-factory.test.ts` (5) | Unconfigured registry (`404 ScanError`), V1 `404` falling back to V2 with `actors` payload and V2 `interfaceId`, optional debug-field pricing extraction, a `401` ScanError aborting without a V2 retry (only `404` and `405` continue to the next path; this test asserts `401`, not `500`), network errors wrapped as `502 ScanError`, non-JSON rejection. | Handles V1/V2 registry negotiation accurately without hiding auth or server errors, and reads the command's exact pricing state when requested. |
 | `ledger-update-id.test.ts` (7) | Distinguishing submission UUIDs from `1220...` ledger update IDs, `needsLedgerUpdateLookup` for UUIDs/empty/nullish values, `completionUpdateId` matching `commandId` or `submissionId` (and ignoring non-`1220` IDs), `readLedgerEndOffset` (numeric/string/nested/missing), `resolveSubmittedUpdateId` short-circuiting real update IDs, retrying transient errors, and returning `null` when exhausted. | Avoids unnecessary ledger calls for real `1220...` IDs and reliably resolves submission UUIDs to Lighthouse-indexable ledger update IDs. |
@@ -143,7 +145,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 6. Browser E2E Tests (`e2e/buy.spec.ts` — 36 cases)
+## 6. Browser E2E Tests (`e2e/buy.spec.ts` — 46 cases)
 
 Runs against the local Next.js app (`http://localhost:3107/buy`) with `APP_NETWORK=devnet`, using a mocked CIP-0103 browser extension wallet (`e2e/wallet.ts`) and mocked `/api/**` routes (`e2e/network.ts`). Devnet opens PartyLayer first. The current wallet list stays under **Other connection methods**.
 
@@ -183,5 +185,9 @@ Runs against the local Next.js app (`http://localhost:3107/buy`) with `APP_NETWO
 | 32 | Context and path reads can recover | Temporary purchase-context and path-status failures expose separate retry actions and preserve the review input. |
 | 33 | Transfer context can recover | A pre-submit transfer-context failure returns to a retryable state; the same reviewed purchase succeeds after the API recovers. |
 | 34 | Unknown submission reconciles safely | An ambiguous post-submit error stays on Processing with **Check status** and no resubmit action; ledger reconciliation completes it without sending a second wallet request. |
-| 35 | PartyLayer connection refusal shows its phase | A wallet backend returning `isConnected: false` leaves the account disconnected and displays a sanitized **Wallet connection failed** diagnostic beside PartyLayer's error. |
-| 36 | Saved validator stays, and can be renamed, reused, and removed | Finding a validator shows Allowance and Purchased on its card and the participant id only once. Saving it keeps the name after reload. Renaming it, choosing it, and removing it runs Find from the saved id and leaves the address book empty after another reload. |
+| 35 | Unknown submission survives reload | After an unknown result, reload stays on Processing with **Check status** and no **Try again**. **Check status** then credits traffic, and only one `prepareExecute` was sent. |
+| 36 | Reload during wallet approval | Reloading while the wallet prompt is open restores Processing instead of Review and does not send a second `prepareExecute`. |
+| 37 | Reloaded token-standard purchase completes from Loop Data | After reload, Loop Data confirmation finishes the purchase with no new wallet request. |
+| 38 | Expired pending purchase can be submitted again | A pending command past `executeBefore` shows **Not approved** and **Try again**. The next confirm is a new wallet request. |
+| 39 | PartyLayer connection refusal shows its phase | A wallet backend returning `isConnected: false` leaves the account disconnected and displays a sanitized **Wallet connection failed** diagnostic beside PartyLayer's error. |
+| 40 | Saved validator stays, and can be renamed, reused, and removed | Finding a validator shows Allowance and Purchased on its card and the participant id only once. Saving it keeps the name after reload. Renaming it, choosing it, and removing it runs Find from the saved id and leaves the address book empty after another reload. |

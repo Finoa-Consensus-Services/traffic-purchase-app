@@ -10,7 +10,6 @@ const envKeys = [
   "SCAN_TRANSFER_FACTORY_BASE_URL",
   "SCAN_TRANSFER_FACTORY_PATH",
   "SCAN_BASE_URL",
-  "NETWORK_INFO_URL",
   "TRAFFIC_PURCHASE_PROBE_SENDER",
   "TRAFFIC_PURCHASE_RECEIVER_PARTY_ID",
   "REGISTRY_BEARER_TOKEN",
@@ -28,7 +27,7 @@ beforeEach(() => {
     delete process.env[key];
   }
   process.env.TRANSFER_REGISTRY_BASE_URL = "https://scan.example";
-  process.env.NETWORK_INFO_URL = "https://info.example/info";
+  process.env.SCAN_BASE_URL = "https://scan.example/api/scan";
 });
 
 afterEach(() => {
@@ -73,8 +72,8 @@ const registryPayloadWithDebug = {
 function mockPublicEndpoints(options?: { failProbe?: boolean }) {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url.includes("info.example")) {
-      return new Response(JSON.stringify({ sv: { migration_id: 2 } }), { status: 200 });
+    if (url.includes("/v0/migrations/last")) {
+      return new Response(JSON.stringify({ migration_id: 2 }), { status: 200 });
     }
     const body = JSON.parse(String(init?.body ?? "{}")) as { excludeDebugFields?: boolean };
     if (body.excludeDebugFields === false) {

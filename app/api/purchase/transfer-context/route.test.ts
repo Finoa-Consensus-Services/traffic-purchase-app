@@ -9,7 +9,7 @@ const envKeys = [
   "TRANSFER_REGISTRY_BASE_URL",
   "SCAN_TRANSFER_FACTORY_BASE_URL",
   "SCAN_TRANSFER_FACTORY_PATH",
-  "NETWORK_INFO_URL",
+  "SCAN_BASE_URL",
   "REGISTRY_BEARER_TOKEN",
   "REGISTRY_REQUIRE_AUTH",
   "KEYCLOAK_TOKEN_URL",
@@ -25,7 +25,7 @@ beforeEach(() => {
     delete process.env[key];
   }
   process.env.TRANSFER_REGISTRY_BASE_URL = "https://scan.example";
-  process.env.NETWORK_INFO_URL = "https://info.example/info";
+  process.env.SCAN_BASE_URL = "https://scan.example/api/scan";
 });
 
 afterEach(() => {
@@ -50,8 +50,8 @@ function jsonRequest(body: unknown) {
 function mockPublicRegistry() {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
-    if (url.includes("info.example")) {
-      return new Response(JSON.stringify({ sv: { migration_id: 5 } }), { status: 200 });
+    if (url.includes("/v0/migrations/last")) {
+      return new Response(JSON.stringify({ migration_id: 5 }), { status: 200 });
     }
     return new Response(
       JSON.stringify({

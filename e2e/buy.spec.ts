@@ -82,6 +82,24 @@ function main(page: Page) {
   return page.locator("#main");
 }
 
+async function allowCompletionAndFinish(page: Page) {
+  await page.evaluate(() => {
+    const wallet = (
+      window as Window & {
+        __playwrightWallet?: { completionFound?: boolean };
+      }
+    ).__playwrightWallet;
+    if (wallet) wallet.completionFound = true;
+  });
+  const checkStatus = page.getByRole("button", { name: "Check status" });
+  if (await checkStatus.count()) {
+    await checkStatus.click().catch(() => {
+      // Automatic reconciliation can finish the purchase as the click starts.
+    });
+  }
+  await expect(page.getByRole("heading", { name: "Traffic credited" })).toBeVisible();
+}
+
 async function quoteOneMegabyte(page: Page) {
   await findValidator(page, MEMBER_ID);
   await expect(main(page).getByText("One validator found.")).toBeVisible();
@@ -246,6 +264,116 @@ test("rejected signature returns to a declined screen", async ({ page }) => {
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
   await expect(main(page).getByText("1,000,000 bytes")).toBeVisible();
+});
+
+test("other connection methods grow downward without jumping", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1400 });
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
+  const dialog = await openWalletDialog(page);
+  await expect(dialog.getByRole("button", { name: "Playwright wallet" })).toHaveCount(0);
+  await expect
+    .poll(() => dialog.locator("details").evaluate((el) => el.textContent ?? ""))
+    .toContain("Playwright wallet");
+
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+
+  const motion = await page.evaluate(async () => {
+    const dialogEl = document.querySelector("dialog.vt-dialog");
+    const summary = dialogEl?.querySelector("summary");
+    if (!dialogEl || !summary) return null;
+    const before = dialogEl.getBoundingClientRect();
+    const toggleBefore = summary.getBoundingClientRect();
+    summary.click();
+    const frames: { height: number; top: number; toggle: number; t: number }[] = [];
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = () => {
+        const box = dialogEl.getBoundingClientRect();
+        const toggle = summary.getBoundingClientRect();
+        frames.push({
+          height: box.height,
+          top: box.top,
+          toggle: toggle.top,
+          t: performance.now() - started,
+        });
+        if (performance.now() - started < 520) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    return {
+      before: { height: before.height, top: before.top, toggle: toggleBefore.top },
+      frames,
+    };
+  });
+  if (!motion || motion.frames.length < 3) throw new Error("could not sample the disclosure");
+
+  const early = motion.frames.find((frame) => frame.t >= 40) ?? motion.frames[0];
+  const late = motion.frames[motion.frames.length - 1];
+  expect(early.height).toBeGreaterThan(motion.before.height);
+  expect(late.height).toBeGreaterThan(early.height + 24);
+  for (const frame of motion.frames) {
+    expect(Math.abs(frame.top - motion.before.top)).toBeLessThan(2);
+    expect(Math.abs(frame.toggle - motion.before.toggle)).toBeLessThan(2);
+  }
+  await expect(dialog.getByRole("button", { name: "Playwright wallet" })).toBeVisible();
+
+  await dialog.getByText("Other connection methods", { exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Playwright wallet" })).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const box = await dialog.boundingBox();
+      if (!box) return Number.POSITIVE_INFINITY;
+      return Math.abs(box.height - motion.before.height) + Math.abs(box.y - motion.before.top);
+    })
+    .toBeLessThan(3);
+});
+
+test("a tall connection list eases up just enough to stay on screen", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "traffic-purchase-saved-wallets",
+      JSON.stringify([
+        { label: "Walley", dappApiUrl: "https://api.dev.walley.cc/api/v0/dapp" },
+        { label: "Vala", dappApiUrl: "https://dev.vala-wallet.cc/api/dapp/v1" },
+        { label: "Console Wallet", dappApiUrl: "https://console.example/api/dapp/v1" },
+      ]),
+    );
+  });
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
+  const dialog = await openWalletDialog(page);
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+  await expect
+    .poll(() => dialog.locator("details").evaluate((el) => el.textContent ?? ""))
+    .toContain("Console Wallet");
+
+  const motion = await page.evaluate(async () => {
+    const dialogEl = document.querySelector("dialog.vt-dialog");
+    const summary = dialogEl?.querySelector("summary");
+    if (!dialogEl || !summary) return null;
+    const before = dialogEl.getBoundingClientRect();
+    summary.click();
+    const frames: { top: number; bottom: number }[] = [];
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = () => {
+        const box = dialogEl.getBoundingClientRect();
+        frames.push({ top: box.top, bottom: box.bottom });
+        if (performance.now() - started < 520) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    return { beforeTop: before.top, frames, viewport: window.innerHeight };
+  });
+  if (!motion || motion.frames.length < 3) throw new Error("could not sample the disclosure");
+  const last = motion.frames[motion.frames.length - 1];
+  expect(last.top).toBeLessThan(motion.beforeTop - 12);
+  expect(last.bottom).toBeLessThanOrEqual(motion.viewport - 8);
+  for (let i = 1; i < motion.frames.length; i += 1) {
+    expect(Math.abs(motion.frames[i].top - motion.frames[i - 1].top)).toBeLessThan(48);
+  }
 });
 
 test("PartyLayer connect buys traffic and keeps the current wallet list collapsed", async ({ page }) => {
@@ -439,8 +567,6 @@ test("unknown submission reconciles before allowing another purchase", async ({ 
     ).__playwrightWallet;
     if (wallet) wallet.completionFound = true;
   });
-  await page.getByRole("button", { name: "Check status" }).click();
-
   await expect(page.getByRole("heading", { name: "Traffic credited" })).toBeVisible();
   const prepareCalls = await page.evaluate(
     () =>
@@ -452,6 +578,139 @@ test("unknown submission reconciles before allowing another purchase", async ({ 
         .length ?? 0,
   );
   expect(prepareCalls).toBe(1);
+});
+
+async function prepareCallCount(page: Page) {
+  return page.evaluate(() => {
+    const saved = sessionStorage.getItem("playwright-rpc");
+    const methods = saved ? (JSON.parse(saved) as unknown) : [];
+    return Array.isArray(methods)
+      ? methods.filter((method) => typeof method === "string" && method.startsWith("prepareExecute")).length
+      : 0;
+  });
+}
+
+test("unknown submission stays on Processing after a reload", async ({ page }) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)], {
+    decision: "unknown-error",
+    balanceCc: 10_000,
+    completionFound: false,
+  });
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await confirmLegacyPurchase(page);
+
+  await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
+  await expect(main(page).getByText(/Submission status is unknown/)).toBeVisible();
+  await page.reload();
+
+  await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Review" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Check status" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(main(page).getByText(MEMBER_ID).first()).toBeVisible();
+
+  await allowCompletionAndFinish(page);
+  expect(await prepareCallCount(page)).toBe(1);
+});
+
+test("a reload during wallet approval keeps the purchase on Processing", async ({ page }) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)], {
+    decision: "hang",
+    balanceCc: 10_000,
+  });
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await confirmLegacyPurchase(page);
+
+  await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
+  await page.reload();
+
+  await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Review" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Check status" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  expect(await prepareCallCount(page)).toBe(1);
+});
+
+test("a reloaded token-standard purchase completes from Loop Data without another wallet request", async ({
+  page,
+}) => {
+  const apis: PurchaseApiOptions = { path: "token-standard" };
+  await openBuy(
+    page,
+    [memberFixture(MEMBER_ID)],
+    { ...approvedWallet, decision: "hang" },
+    apis,
+  );
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByRole("button", { name: "Purchase path" }).click();
+  await page.getByRole("option", { name: "Token transfer" }).click();
+  await page.getByRole("checkbox", { name: "I agree to the Terms" }).check();
+  await page.getByRole("checkbox", { name: "I may buy traffic in my jurisdiction." }).check();
+  await page.getByRole("button", { name: "Confirm in wallet" }).click();
+
+  await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
+  expect(await prepareCallCount(page)).toBe(1);
+  await page.reload();
+  apis.confirmationUpdateId = UPDATE_ID;
+
+  await expect(page.getByRole("heading", { name: "Traffic credited" })).toBeVisible();
+  expect(await prepareCallCount(page)).toBe(1);
+});
+
+test("an expired pending purchase can be submitted again", async ({ page }) => {
+  const member = memberFixture(MEMBER_ID);
+  await page.addInitScript(
+    ({ pending, draft }) => {
+      localStorage.setItem("traffic-purchase-pending", JSON.stringify(pending));
+      sessionStorage.setItem("traffic-purchase-draft", JSON.stringify(draft));
+    },
+    {
+      pending: {
+        commandId: "cmd-expired",
+        partyId: "alice::1220abcd1234ef",
+        beginExclusive: 0,
+        path: "legacy",
+        pathLabel: " (legacy)",
+        memberId: MEMBER_ID,
+        requestedBytes: 1_000_000,
+        ccAmount: 600,
+        confirmation: null,
+        executeBefore: "2000-01-01T00:00:00.000Z",
+        createdAt: "2000-01-01T00:00:00.000Z",
+      },
+      draft: {
+        step: "review",
+        domainId: DOMAIN_ID,
+        lookupQuery: MEMBER_ID,
+        members: [member],
+        selectedMemberId: MEMBER_ID,
+        mode: "bytes",
+        rawAmount: "1,000,000",
+        requestedBytes: 1_000_000,
+      },
+    },
+  );
+  await installFakeWallet(page.context(), approvedWallet);
+  await mockPurchaseApis(page, [member]);
+  await page.goto("/buy");
+
+  await expect(page.getByRole("heading", { name: "Not approved" })).toBeVisible();
+  await expect(
+    main(page).getByText("This purchase was not submitted before it expired. You can try again."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
+  await connectWallet(page);
+  await page.getByRole("button", { name: "Purchase path" }).click();
+  await page.getByRole("option", { name: "Legacy BuyMemberTraffic" }).click();
+  await page.getByRole("checkbox", { name: "I agree to the Terms" }).check();
+  await page.getByRole("checkbox", { name: "I may buy traffic in my jurisdiction." }).check();
+  await page.getByRole("button", { name: "Confirm in wallet" }).click();
+  await expect(page.getByRole("heading", { name: "Traffic credited" })).toBeVisible();
 });
 
 test("disconnect clears the connected party", async ({ page }) => {
