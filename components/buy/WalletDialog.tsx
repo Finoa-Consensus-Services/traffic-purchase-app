@@ -98,7 +98,12 @@ export function WalletDialog({
     // stale connection error behind the picker.
     ignoreNextDialogClose.current = true;
     dialogRef.current?.close();
-    setPartyLayerOpen(true);
+    const openPicker = () => setPartyLayerOpen(true);
+    if (connected || error) {
+      void disconnectWallet().finally(openPicker);
+      return;
+    }
+    openPicker();
   };
 
   const finishPartyLayerDialog = () => {
@@ -295,6 +300,16 @@ export function WalletDialog({
           <div className="grid gap-3">
             {partyLayerEnabled ? (
               <>
+                {error ? (
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    disabled={busy}
+                    onClick={() => void disconnectWallet()}
+                  >
+                    Disconnect
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className={primaryButton}

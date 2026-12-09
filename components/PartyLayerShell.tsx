@@ -12,6 +12,7 @@ import {
 } from "react";
 import { PartyLayerLocaleProvider, PartyLayerProvider, ThemeProvider } from "@partylayer/react";
 import { createPartyLayer, type PartyLayerClient } from "@partylayer/sdk";
+import { trackPartyLayerConnect } from "@/lib/dapp/party-layer-connect";
 import { buildPartyLayerAdditionalAdapters } from "@/lib/dapp/party-layer-adapters";
 import { includeAnnouncedWallets } from "@/lib/dapp/party-layer-provider";
 import { clearValaDevnetSession } from "@/lib/dapp/vala-session";
@@ -58,7 +59,11 @@ export function PartyLayerShell({
       },
       walletConnect: walletConnectProjectId ? { projectId: walletConnectProjectId } : undefined,
     });
-    return includeAnnouncedWallets(created);
+    const partyLayer = includeAnnouncedWallets(created);
+    const connect = partyLayer.connect.bind(partyLayer);
+    partyLayer.connect = ((options) =>
+      trackPartyLayerConnect(() => connect(options))) as PartyLayerClient["connect"];
+    return partyLayer;
   }, [additionalAdapters, clientGeneration, walletConnectProjectId]);
   const mountedClientRef = useRef<PartyLayerClient | null>(null);
 

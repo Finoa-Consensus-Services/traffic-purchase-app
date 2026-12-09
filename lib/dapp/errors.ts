@@ -201,6 +201,19 @@ export function messageForTxFailure(reason?: string): string {
   return "The transaction failed in your wallet.";
 }
 
+/** A ledger read timing out is not a stuck wallet session. */
+export function isLedgerReadTimeout(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const details = (error as { details?: { operation?: unknown } }).details;
+  if (details?.operation === "ledgerApi") return true;
+  const message = (error as { message?: unknown }).message;
+  return (
+    typeof message === "string" &&
+    /ledgerApi/i.test(message) &&
+    /timed out/i.test(message)
+  );
+}
+
 export function isUnsupportedWalletOperation(error: unknown): boolean {
   const code = rpcCodeFromProviderError(error);
   if (code === errorCodes.provider.unsupportedMethod) {
