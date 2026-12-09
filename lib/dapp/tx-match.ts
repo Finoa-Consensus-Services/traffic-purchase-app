@@ -31,11 +31,18 @@ export function blockedApprovalUrl(opened: boolean, url: string | undefined) {
 
 type PopupOpen = (url?: string | URL, target?: string, features?: string) => Window | null;
 
-/** If the popup is blocked, still report the wallet URL. */
-export function trackPopupOpen(open: PopupOpen, onUrl: (url: string) => void): PopupOpen {
+/** If the popup is blocked, still report the wallet URL. A real window is reported so the caller can stop waiting when the user closes it. */
+export function trackPopupOpen(
+  open: PopupOpen,
+  onUrl: (url: string) => void,
+  onOpened?: (popup: Window) => void,
+): PopupOpen {
   return (url, target, features) => {
     const opened = open(url, target, features);
-    if (opened) return opened;
+    if (opened) {
+      onOpened?.(opened);
+      return opened;
+    }
     let href = typeof url === "string" ? url : (url?.toString() ?? "");
     const report = (next: string) => {
       const approval = blockedApprovalUrl(false, next);

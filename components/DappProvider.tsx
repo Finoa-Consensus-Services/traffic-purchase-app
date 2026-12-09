@@ -42,6 +42,10 @@ import {
 } from "@/lib/dapp/saved-wallets";
 import { installPopupCapture } from "@/lib/dapp/popup-capture";
 import {
+  raceWalletConnect,
+  WALLET_WINDOW_CLOSED_MESSAGE,
+} from "@/lib/dapp/popup-connect";
+import {
   LOCAL_PREVIEW_CC,
   LOCAL_PREVIEW_PARTY_ID,
   LOCAL_PREVIEW_WALLET_ID,
@@ -431,11 +435,22 @@ export function DappProvider({
       const approvalPromise = new Promise<string>((resolve) => {
         resolveApproval = resolve;
       });
-      const restoreCapture = installPopupCapture((url) => {
-        approval = url;
-        setApprovalUrl(url);
-        resolveApproval?.(url);
-      });
+      let openedPopup: Window | null = null;
+      let authenticated = false;
+      let restoreCapture = () => {};
+      let stopAttempt = () => {};
+      const onWalletMessage = (event: MessageEvent) => {
+        const data = event.data as { type?: unknown; token?: unknown } | null;
+        if (
+          openedPopup &&
+          event.source === openedPopup &&
+          data?.type === "SPLICE_WALLET_IDP_AUTH_SUCCESS" &&
+          typeof data.token === "string" &&
+          data.token.length > 0
+        ) {
+          authenticated = true;
+        }
+      };
       const finish = async () => {
         bindSession();
         const latest = await refreshStatus();
@@ -465,18 +480,40 @@ export function DappProvider({
       };
       try {
         dappLog("wallet", "Connect started", { providerId });
+        restoreCapture = installPopupCapture(
+          (url) => {
+            approval = url;
+            setApprovalUrl(url);
+            resolveApproval?.(url);
+          },
+          (popup) => {
+            openedPopup ??= popup;
+          },
+        );
+        window.addEventListener("message", onWalletMessage);
         const connectPromise = discovery.connect(providerId);
-        const outcome = await Promise.race([
-          connectPromise.then(() => "connected" as const),
-          approvalPromise.then(() => "approval" as const),
-        ]);
-        if (outcome === "approval") {
+        void connectPromise.catch(() => {
+          // The SDK keeps waiting after the window closes. That rejection is no longer this attempt.
+        });
+        const attempt = raceWalletConnect({
+          connect: connectPromise.then(() => "connected" as const),
+          approval: approvalPromise,
+          popup: () => openedPopup,
+          authenticated: () => authenticated,
+        });
+        stopAttempt = attempt.stop;
+        const outcome = await attempt.promise;
+        if (outcome.status === "approval") {
           void connectPromise
             .then(() => finish())
             .catch((err: unknown) => {
               setError(messageForProviderError(err));
             });
           return { connected: false, approvalUrl: approval };
+        }
+        if (outcome.status === "closed") {
+          setError(WALLET_WINDOW_CLOSED_MESSAGE);
+          return { connected: false };
         }
         const connected = await finish();
         return { connected, approvalUrl: approval };
@@ -486,6 +523,8 @@ export function DappProvider({
         setError(message);
         return { connected: false, approvalUrl: approval };
       } finally {
+        stopAttempt();
+        window.removeEventListener("message", onWalletMessage);
         restoreCapture();
         setBusy(false);
       }

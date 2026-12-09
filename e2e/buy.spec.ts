@@ -12,6 +12,7 @@ import {
   type MemberFixture,
   type PurchaseApiOptions,
 } from "./network";
+import { WALLET_WINDOW_CLOSED_MESSAGE } from "../lib/dapp/popup-connect";
 import { installFakeWallet, type FakeWalletOptions } from "./wallet";
 
 const approvedWallet: FakeWalletOptions = {
@@ -1024,6 +1025,93 @@ test("a saved validator stays after reload, can be renamed, reused, and removed"
   await expect(page.getByRole("button", { name: "Find" })).toBeEnabled();
   await expect(page.getByRole("list", { name: "Saved validators" })).toHaveCount(0);
   await expect(page.getByLabel("Save to address book")).toBeVisible();
+});
+
+test("closing a remote wallet window unlocks the other connection methods", async ({ page }) => {
+  await page.context().addInitScript(() => {
+    const view = window as Window & {
+      __walletPopup?: { closed: boolean };
+      __walletPopupGeneration?: number;
+    };
+    let generation = 0;
+    window.open = ((..._args: unknown[]) => {
+      generation += 1;
+      const popup = {
+        closed: false,
+        location: { href: "" },
+        focus() {},
+        close() {
+          popup.closed = true;
+        },
+        postMessage() {},
+      };
+      view.__walletPopup = popup;
+      view.__walletPopupGeneration = generation;
+      return popup;
+    }) as unknown as typeof window.open;
+  });
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
+  await page.route("https://api.dev.walley.cc/**", async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Headers": "*",
+          "Access-Control-Allow-Methods": "POST, OPTIONS",
+        },
+      });
+      return;
+    }
+    const body = route.request().postDataJSON() as { id?: string; method?: string } | null;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "Access-Control-Allow-Origin": "*" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: body?.id,
+        result:
+          body?.method === "connect"
+            ? { userUrl: "https://api.dev.walley.cc/connect" }
+            : { connection: { isConnected: false } },
+      }),
+    });
+  });
+  const dialog = await openLegacyWallets(page);
+  await dialog.getByRole("button", { name: "Add a wallet" }).click();
+  await dialog.getByLabel("Wallet label").fill("Walley");
+  await dialog.getByLabel("Wallet API URL").fill("https://api.dev.walley.cc/api/v0/dapp");
+  await dialog.getByRole("button", { name: "Add wallet" }).click();
+  const walley = dialog.getByRole("button", {
+    name: /^Walley\s+https:\/\/api\.dev\.walley\.cc\/api\/v0\/dapp$/,
+  });
+  await expect(walley).toBeEnabled();
+  const popupGeneration = await page.evaluate(
+    () =>
+      (window as Window & { __walletPopupGeneration?: number }).__walletPopupGeneration ?? 0,
+  );
+  await walley.click();
+  await expect(walley).toBeDisabled();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as Window & { __walletPopupGeneration?: number }).__walletPopupGeneration ?? 0,
+      ),
+    )
+    .toBeGreaterThan(popupGeneration);
+  await page.evaluate(() => {
+    const popup = (window as Window & { __walletPopup?: { closed: boolean } }).__walletPopup;
+    if (popup) popup.closed = true;
+  });
+
+  await expect(dialog.getByText(WALLET_WINDOW_CLOSED_MESSAGE)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Connect Wallet" })).toBeEnabled();
+  await expect(dialog.getByRole("button", { name: "Playwright wallet" })).toBeEnabled();
+  await expect(walley).toBeEnabled();
+  await dialog.getByRole("button", { name: "Playwright wallet" }).click();
+  await expect(page.locator("header").getByRole("button", { name: /alice::1220/ })).toBeVisible();
 });
 
 test("lookup errors show the cleaned Scan error name", async ({ page }) => {

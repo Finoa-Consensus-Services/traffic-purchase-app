@@ -65,6 +65,26 @@ test("a blocked popup returns the wallet url", () => {
   assert.deepEqual(seen, ["https://wallet.example/approve?id=1"]);
 });
 
+test("a real wallet window is reported and a blocked popup is not", () => {
+  const opened: Window[] = [];
+  const real = { closed: false } as Window;
+  const open = trackPopupOpen(
+    () => real,
+    () => {},
+    (popup) => opened.push(popup),
+  );
+  assert.equal(open("https://wallet.example"), real);
+  assert.deepEqual(opened, [real]);
+
+  const blocked = trackPopupOpen(
+    () => null,
+    () => {},
+    (popup) => opened.push(popup),
+  );
+  blocked("", "wallet-popup");
+  assert.deepEqual(opened, [real]);
+});
+
 test("a mismatched failed event is not treated as this purchase", () => {
   assert.equal(
     matchInFlightTx("cmd-1", [{ commandId: "other", status: "failed" }]),
