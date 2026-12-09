@@ -37,6 +37,41 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Forward PartyLayer `failed` and `rejected` events as terminal failures instead of
   leaving the UI waiting for a timeout.
 
+### Ledger reads stay on the request that already works
+
+- Send completions as `resource: "/v2/commands/completions"` with
+  `query: { limit: "100", stream_idle_timeout_ms: "500" }`
+  (`COMPLETIONS_RESOURCE`, `COMPLETIONS_QUERY`). A `?` on `resource` makes Loop's
+  ledger proxy answer "Ledger access unavailable", and PartyLayer reports that as
+  "network readiness failed" even when the purchase flow is only retrying a lookup.
+- PartyLayer forwards `requestMethod`, `resource`, and `body`, and drops `query`.
+  Put the completions query back only in `ledgerApiArgsForVala`, and only when that
+  resource arrives without one. Leave Loop and direct CIP-0103 on the shared request.
+- Copy those query values from the working CIP-0103 call. A longer
+  `stream_idle_timeout_ms` makes Vala return no completion.
+- An `OffsetCheckpoint` is a cursor. Set the next `beginExclusive` to its offset and
+  read again until the command's completion arrives or the attempts run out.
+- A regression test must show Loop's completions `resource` has no query string, and
+  that the Vala wrapper adds `COMPLETIONS_QUERY` when PartyLayer omitted it.
+
+### Traffic purchase identity
+
+- The Token Standard receiver is the reserved party compiled into Splice,
+  `splice_traffic-manager::1220…abcd`
+  (`RESERVED_TRAFFIC_PURCHASE_RECEIVER_PARTY_ID`). DevNet and MainNet use that same
+  party. A transfer takes the traffic-purchase path only when `transfer.receiver`
+  equals it.
+- Read `sv.migration_id` for the network being purchased on. An explicit
+  `NETWORK_INFO_URL` wins. Otherwise `networkInfoUrl()` follows `APP_NETWORK` and
+  `SCAN_BASE_URL`; DevNet is
+  `https://docs.dev.global.canton.network.sync.global/info`. The unset default is
+  MainNet. Splice sums `MemberTraffic.totalPurchased` for the synchronizer's own
+  migration and raises the allowance only when that sum is already higher, so one
+  purchase's contract total is not evidence of which migration id to send.
+- A push to the GitHub feature branch does not update DevNet. Morpheus
+  `helmfile-apply` runs from the protected GitLab branch. Call a change deployed
+  only after that pipeline has applied it.
+
 ### Session and adapter compatibility
 
 - Clear stale wallet persistence and recreate the PartyLayer client when a session

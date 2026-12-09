@@ -149,7 +149,7 @@ export function savedValidatorsWouldFit(
 function commit(entries: readonly SavedValidator[], store: ValidatorCookieStore): boolean {
   if (!fits(entries)) return false;
   const secure = store.secure ? "; Secure" : "";
-  const cookie = `${VALIDATORS_COOKIE_NAME}=${cookieValue(entries)}; Path=/buy; Max-Age=${MAX_AGE_SECONDS}; SameSite=Strict${secure}`;
+  const cookie = `${VALIDATORS_COOKIE_NAME}=${cookieValue(entries)}; Path=/; Max-Age=${MAX_AGE_SECONDS}; SameSite=Strict${secure}`;
   try {
     if (store.write(cookie) === false) return false;
   } catch {

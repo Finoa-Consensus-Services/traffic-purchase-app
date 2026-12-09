@@ -1,7 +1,20 @@
+import { headers } from "next/headers";
 import { Assembly } from "@/components/buy/Assembly";
+import { BuyRoot } from "@/components/buy/BuyRoot";
 import { SiteFrame } from "@/components/site/SiteFrame";
+import { isAppHost, purchaseAppHref } from "@/lib/app-host";
 
-export default function HomePage() {
+export default async function HomePage() {
+  const headerList = await headers();
+  const host = headerList.get("x-forwarded-host") ?? headerList.get("host");
+  if (isAppHost(host)) {
+    return (
+      <div className="app-wash px-4 py-6">
+        <BuyRoot />
+      </div>
+    );
+  }
+  const appHref = purchaseAppHref(host);
   return (
     <SiteFrame>
       <div className="relative overflow-hidden bg-primary-deep text-white">
@@ -20,7 +33,7 @@ export default function HomePage() {
               </p>
               <div className="mt-6 flex flex-wrap gap-2">
                 <a
-                  href="/buy"
+                  href={appHref}
                   className="inline-flex h-12 items-center rounded-full bg-accent px-5 text-sm font-bold tracking-tight text-white no-underline hover:bg-accent-strong"
                 >
                   Open app

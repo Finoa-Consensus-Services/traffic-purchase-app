@@ -9,6 +9,7 @@ import {
   memberFixture,
   mockPurchaseApis,
   pricedQuote,
+  tokenStandardPathBody,
   type MemberFixture,
   type PurchaseApiOptions,
 } from "./network";
@@ -132,7 +133,8 @@ test("approved purchase credits traffic", async ({ page }) => {
   );
   expect(JSON.stringify(prepared)).toContain("AmuletRules_BuyMemberTraffic");
 
-  await expect(main(page).getByText("Traffic balance")).toBeVisible();
+  await expect(main(page).getByText("Available")).toBeVisible();
+  await expect(main(page).getByText("Allowance")).toBeVisible();
   await page.route("**/api/lookup", async (route) => {
     await route.fulfill({
       json: {
@@ -315,9 +317,7 @@ test("PartyLayer shows the wallet connection phase when a backend refuses the se
   const partyLayer = page.getByRole("dialog", { name: "Connect Wallet", exact: true });
   await partyLayer.getByRole("button", { name: "Playwright wallet" }).click();
 
-  const diagnostic = page.getByRole("alert").filter({ hasText: "Wallet diagnostic" });
-  await expect(diagnostic).toBeVisible();
-  await expect(diagnostic.getByText(/Wallet connection failed/)).toBeVisible();
+  await expect(page.getByText("Wallet diagnostic")).toHaveCount(0);
   await expect(page.locator("header").getByRole("button", { name: "Connect wallet" })).toBeVisible();
 });
 
@@ -426,8 +426,8 @@ test("unknown submission reconciles before allowing another purchase", async ({ 
   await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
   await expect(main(page).getByText(/Submission status is unknown/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Check status" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start over" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open wallet settings" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Start over" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Open wallet settings" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
 
   await page.evaluate(() => {
@@ -451,6 +451,74 @@ test("unknown submission reconciles before allowing another purchase", async ({ 
         .length ?? 0,
   );
   expect(prepareCalls).toBe(1);
+});
+
+test("the wallet picker hides review errors until it closes", async ({ page }) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)], approvedWallet, {
+    pathStatusError: { status: 503, error: "Purchase path offline" },
+  });
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await page.getByRole("button", { name: "Review" }).click();
+  const pathError = main(page).getByText("Purchase path offline");
+  await expect(pathError).toBeVisible();
+
+  await page.locator("header").getByRole("button", { name: /alice::1220/ }).click();
+  const wallet = page.getByRole("dialog", { name: "Wallet", exact: true });
+  await expect(wallet).toBeVisible();
+  await expect(pathError).toBeHidden();
+
+  await wallet.getByRole("button", { name: "Switch wallet" }).click();
+  const connect = page.getByRole("dialog", { name: "Connect wallet", exact: true });
+  await connect.getByRole("button", { name: "Connect Wallet", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Connect Wallet", exact: true })).toBeVisible();
+  await expect(pathError).toBeHidden();
+
+  await page.keyboard.press("Escape");
+  await expect(pathError).toBeVisible();
+});
+
+test("a dropped wallet on review stays inside the card", async ({ page }) => {
+  const party = `splice_traffic-manager::${"1".repeat(64)}abcd`;
+  const probeError =
+    "Connect a wallet (or set TRAFFIC_PURCHASE_PROBE_SENDER) so path detection can call transfer-factory with a real sender party.";
+  await openBuy(page, [memberFixture(MEMBER_ID)], approvedWallet, {
+    pathStatusBody: (sender) =>
+      sender
+        ? tokenStandardPathBody
+        : {
+            ok: true,
+            path: "legacy",
+            detail: `Using the reserved traffic-purchase receiver ${party}. See https://docs.canton.network/global-synchronizer/deployment/synchronizer-traffic#buying-traffic-with-a-token-standard-transfer. Transfer factory probe: ${probeError}`,
+            receiverPartyId: party,
+            transferFactoryAvailable: false,
+            transferFactoryProbeError: probeError,
+            transferFactoryPathUsed: null,
+            tokenStandardAvailable: false,
+          },
+  });
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await page.getByRole("button", { name: "Review" }).click();
+  await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
+  await expect(main(page).getByText(party)).toHaveCount(0);
+
+  await page.locator("header").getByRole("button", { name: /alice::1220/ }).click();
+  await page.getByRole("dialog", { name: "Wallet", exact: true }).getByRole("button", { name: "Disconnect" }).click();
+
+  await expect(main(page).getByText("Connect a wallet to use token transfer.")).toBeVisible();
+  await expect(main(page).getByText("From wallet")).toBeVisible();
+  await expect(main(page).getByText(probeError)).toHaveCount(0);
+  await expect(main(page).getByText(party)).toHaveCount(0);
+  await expect(main(page).getByRole("button", { name: "Retry transfer factory" })).toHaveCount(0);
+  await expect(page.locator("#purchase-step-panel")).toBeVisible();
+  const overflow = await page.locator("#purchase-step-panel").evaluate((card) => {
+    const summary = card.querySelector("[aria-label='Transfer']");
+    if (!(summary instanceof HTMLElement)) return 999;
+    return summary.getBoundingClientRect().right - card.getBoundingClientRect().right;
+  });
+  expect(overflow).toBeLessThanOrEqual(1);
+  await expect(main(page).getByRole("button", { name: "Connect wallet", exact: true })).toBeVisible();
 });
 
 test("disconnect clears the connected party", async ({ page }) => {
@@ -994,8 +1062,17 @@ test("a saved validator stays after reload, can be renamed, reused, and removed"
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   await findValidator(page, MEMBER_ID);
   await expect(main(page).getByText("One validator found.")).toBeVisible();
-  await expect(main(page).getByText("Allowance")).toBeVisible();
-  await expect(main(page).getByText("Purchased")).toBeVisible();
+  const allowance = main(page).getByText("Allowance");
+  const available = main(page).getByText("Available");
+  await expect(allowance).toBeVisible();
+  await expect(main(page).getByText("Purchased")).toHaveCount(0);
+  await expect(available).toBeVisible();
+  const allowanceBox = await allowance.boundingBox();
+  const availableBox = await available.boundingBox();
+  expect(allowanceBox).not.toBeNull();
+  expect(availableBox).not.toBeNull();
+  expect(Math.abs(allowanceBox!.y - availableBox!.y)).toBeLessThan(2);
+  expect(availableBox!.x).toBeGreaterThan(allowanceBox!.x);
   await expect(main(page).getByText(MEMBER_ID, { exact: true })).toHaveCount(1);
 
   await page.getByRole("textbox", { name: "Save to address book" }).fill("North");

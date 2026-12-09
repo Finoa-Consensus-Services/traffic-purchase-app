@@ -18,7 +18,7 @@
     "@canton-network/dapp-sdk": "^1.10.0",
     "@canton-network/wallet-sdk": "^1.7.0",
     "@fivenorth/loop-sdk": "0.17.0",
-    "@partylayer/core": "0.16.1",
+    "@partylayer/core": "0.16.2",
     "@partylayer/react": "3.4.0",
     "@partylayer/sdk": "0.22.1",
     "@tanstack/react-query": "^5.108.4",

@@ -162,7 +162,15 @@ export function providerFailureDiagnostic(
       ? "Loop"
       : walletId === "vala"
         ? "Vala"
-        : "Wallet";
+        : walletId === "console"
+          ? "Console"
+          : walletId === "send"
+            ? "Send"
+            : walletId === "nightly"
+              ? "Nightly"
+              : walletId === "bron"
+                ? "Bron"
+                : "Wallet";
   const codeLabel = code === undefined ? "" : ` (${String(code)})`;
   return {
     walletId,

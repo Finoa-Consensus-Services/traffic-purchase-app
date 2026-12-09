@@ -1,7 +1,11 @@
+import { headers } from "next/headers";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { SiteHeader } from "@/components/site/SiteHeader";
+import { purchaseAppHref } from "@/lib/app-host";
 
-export function SiteFrame({ children }: { children: React.ReactNode }) {
+export async function SiteFrame({ children }: { children: React.ReactNode }) {
+  const headerList = await headers();
+  const appHref = purchaseAppHref(headerList.get("x-forwarded-host") ?? headerList.get("host"));
   return (
     <>
       <a
@@ -10,7 +14,7 @@ export function SiteFrame({ children }: { children: React.ReactNode }) {
       >
         Skip to content
       </a>
-      <SiteHeader />
+      <SiteHeader appHref={appHref} />
       {children}
       <SiteFooter />
     </>

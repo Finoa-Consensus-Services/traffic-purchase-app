@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-export function SiteHeader() {
+export function SiteHeader({ appHref = "/buy" }: { appHref?: string }) {
   const home = usePathname() === "/";
   return (
     <header className={home ? "absolute inset-x-0 top-[var(--banner-h,0px)] z-10" : "border-b border-line bg-surface"}>
@@ -22,7 +22,7 @@ export function SiteHeader() {
             FAQ
           </Link>
           <Link
-            href="/buy"
+            href={appHref}
             className="inline-flex h-12 items-center rounded-full bg-accent px-5 text-sm font-bold tracking-tight text-white no-underline hover:bg-accent-strong"
           >
             Open app

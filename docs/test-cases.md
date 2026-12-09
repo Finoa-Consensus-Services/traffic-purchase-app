@@ -43,13 +43,15 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | Scan error mapping | Maps 401 to proxy-bearer vs public IP-allowlist guidance, HTML responses to refusal errors, and invalid JSON to `ScanError` with `/non-JSON/`. |
 | Disclosed contract normalization | Unwraps `.contract`, accepts both `snake_case` and `camelCase` fields, decodes percent-encoded `synchronizerId`, falls back to caller's synchronizer ID, and returns `null` when required fields are missing. |
 
-### Formatting, Validation, Links & Errors (`lib/amount-format.test.ts`, `lib/coin.test.ts`, `lib/devnet-banner.test.ts`, `lib/holdings.test.ts`, `lib/jurisdiction.test.ts`, `lib/lighthouse.test.ts`, `lib/local-preview.test.ts`, `lib/ui-error-name.test.ts`, `lib/validator/normalize-member-id.test.ts` — 17 cases)
+### Formatting, Validation, Links & Errors (`lib/amount-format.test.ts`, `lib/coin.test.ts`, `lib/devnet-banner.test.ts`, `lib/holdings.test.ts`, `lib/https-transport.test.ts`, `lib/jurisdiction.test.ts`, `lib/lighthouse.test.ts`, `lib/local-preview.test.ts`, `lib/ui-error-name.test.ts`, `lib/validator/normalize-member-id.test.ts` — 19 cases)
 | Module | Expected Result |
 | --- | --- |
 | `amount-format` | Groups thousands while preserving typed decimals, strips leading zeros and non-numeric chars, parses grouped strings (returning `NaN` for invalid/`Infinity`), and formats `CC` and `USD` to 2 decimals. |
 | `coin` | Parses high-precision Scan decimal strings accurately (`"235169.4182689366"`, `"0.0000000000"`). |
 | `devnet-banner` | Enables the Devnet banner when `APP_NETWORK=devnet` or a devnet `NEXT_PUBLIC_APP_ORIGIN` is configured, respects explicit `APP_NETWORK=mainnet` overrides, and defaults to `false` when unset. |
 | `holdings` | Prefers `total_available_coin`, exposes `unlocked`/`locked`/`asOfRound`, and returns zeroed summary when Scan returns no rows. |
+| `https-transport` | Redirects cleartext `devnet` and `app-devnet` requests to the same HTTPS path, ignores other hosts, and sends a one-day HSTS policy only on HTTPS. |
+| `app-host` | Treats `app-devnet` and `app-testnet` as the purchase page and points the marketing hosts' Open app link at the matching app root. `/buy` is left in place because Cloudflare already sends each app host's `/` there. |
 | `jurisdiction` | `purchaseConfirmReady` returns `true` only when both `termsAccepted` and `jurisdictionConfirmed` are `true`. |
 | `lighthouse` | Routes mainnet to `lighthouse.cantonloop.com`, `.test.`/`testnet` to `lighthouse.testnet.cantonloop.com`, `.dev.`/`devnet` to `lighthouse.devnet.cantonloop.com`, and URL-encodes the update ID. |
 | `local-preview` | `isWalletUrl` accepts `http://` and `https://` URLs and rejects `javascript:`, `ftp:`, non-URL strings, and empty strings. |
@@ -60,7 +62,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 | Test Case | Expected Result |
 | --- | --- |
-| Save and cookie attributes | A name and member id round-trip through the `traffic-purchase-validators` cookie with `Path=/buy`, `Max-Age=31536000`, and `SameSite=Strict`. `Secure` is added only for an HTTPS page. |
+| Save and cookie attributes | A name and member id round-trip through the `traffic-purchase-validators` cookie with `Path=/`, `Max-Age=31536000`, and `SameSite=Strict`. `Secure` is added only for an HTTPS page. |
 | Bare and `PAR::` ids | Saving the same participant with and without the `PAR::` prefix keeps one entry, stored with the prefix. |
 | Rename and remove | Renaming or removing one validator leaves the others in place. An unknown id is refused. |
 | Invalid cookie data | Broken JSON reads as an empty list. Entries without a member id, duplicates, and non-objects are dropped. A non-string name falls back to the member id. |
@@ -184,4 +186,4 @@ Runs against the local Next.js app (`http://localhost:3107/buy`) with `APP_NETWO
 | 33 | Transfer context can recover | A pre-submit transfer-context failure returns to a retryable state; the same reviewed purchase succeeds after the API recovers. |
 | 34 | Unknown submission reconciles safely | An ambiguous post-submit error stays on Processing with **Check status** and no resubmit action; ledger reconciliation completes it without sending a second wallet request. |
 | 35 | PartyLayer connection refusal shows its phase | A wallet backend returning `isConnected: false` leaves the account disconnected and displays a sanitized **Wallet connection failed** diagnostic beside PartyLayer's error. |
-| 36 | Saved validator stays, and can be renamed, reused, and removed | Finding a validator shows Allowance and Purchased on its card and the participant id only once. Saving it keeps the name after reload. Renaming it, choosing it, and removing it runs Find from the saved id and leaves the address book empty after another reload. |
+| 36 | Saved validator stays, and can be renamed, reused, and removed | Finding a validator shows Allowance and Available on one line, omits Purchased, and shows the participant id only once. Saving it keeps the name after reload. Renaming it, choosing it, and removing it runs Find from the saved id and leaves the address book empty after another reload. |

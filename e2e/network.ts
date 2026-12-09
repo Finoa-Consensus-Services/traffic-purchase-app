@@ -133,6 +133,9 @@ export type PurchaseApiOptions = {
   lookupError?: { status: number; error: string };
   purchaseContextError?: { status: number; error: string };
   pathStatusError?: { status: number; error: string };
+  pathStatusBody?:
+    | Record<string, unknown>
+    | ((probeSender: string | null) => Record<string, unknown>);
   transferContextError?: { status: number; error: string };
   confirmationUpdateId?: string;
 };
@@ -281,8 +284,14 @@ export async function mockPurchaseApis(
         });
         return;
       }
+      const probeSender = route.request().headers()["x-probe-sender"]?.trim() || null;
+      const pathStatusBody =
+        typeof options.pathStatusBody === "function"
+          ? options.pathStatusBody(probeSender)
+          : options.pathStatusBody ??
+            (purchasePath === "token-standard" ? tokenStandardPathBody : legacyPathBody);
       await route.fulfill({
-        json: purchasePath === "token-standard" ? tokenStandardPathBody : legacyPathBody,
+        json: pathStatusBody,
       });
       return;
     }
