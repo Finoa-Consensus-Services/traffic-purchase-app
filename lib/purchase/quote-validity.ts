@@ -1,5 +1,5 @@
-export const QUOTE_WARNING_MS = 60_000;
-export const QUOTE_BLOCK_MS = 10_000;
+const QUOTE_WARNING_MS = 60_000;
+const QUOTE_BLOCK_MS = 10_000;
 
 export type QuoteValidityState = "ready" | "warning" | "blocked" | "expired" | "invalid";
 

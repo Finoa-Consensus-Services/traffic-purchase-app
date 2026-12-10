@@ -110,7 +110,7 @@ export function injectedConsoleProvider(): ConsoleProvider | null {
 }
 
 /** Console's registry transport is `announce`, not a page global. */
-export async function announcedConsoleProvider(): Promise<ConsoleProvider | null> {
+async function announcedConsoleProvider(): Promise<ConsoleProvider | null> {
   if (typeof window === "undefined") return null;
   const { discoverAnnouncedProviders } = await import("@partylayer/provider");
   const found = await discoverAnnouncedProviders({ timeoutMs: 1200 });
@@ -139,7 +139,7 @@ export function consoleNetwork(reported: string | undefined, fallback: string): 
   return fallback;
 }
 
-export function consoleNetworkVariant(network: string): string {
+function consoleNetworkVariant(network: string): string {
   if (
     network === "CANTON_NETWORK_DEV" ||
     network === "CANTON_NETWORK_TEST" ||
@@ -1029,13 +1029,15 @@ export class ConsoleCip103Adapter implements WalletAdapter {
   ): Promise<AdapterConnectResult> {
     return new Promise((resolve, reject) => {
       let settled = false;
-      let interval: ReturnType<typeof setInterval> | undefined;
-      let timeout: ReturnType<typeof setTimeout> | undefined;
+      const timers: {
+        interval?: ReturnType<typeof setInterval>;
+        timeout?: ReturnType<typeof setTimeout>;
+      } = {};
       let onMessage: ((event: MessageEvent) => void) | null = null;
 
       const stop = () => {
-        if (interval) clearInterval(interval);
-        if (timeout) clearTimeout(timeout);
+        if (timers.interval) clearInterval(timers.interval);
+        if (timers.timeout) clearTimeout(timers.timeout);
         if (onMessage && typeof window !== "undefined") {
           window.removeEventListener("message", onMessage);
           onMessage = null;
@@ -1086,8 +1088,8 @@ export class ConsoleCip103Adapter implements WalletAdapter {
         window.addEventListener("message", onMessage);
       }
 
-      interval = setInterval(look, 500);
-      timeout = setTimeout(() => {
+      timers.interval = setInterval(look, 500);
+      timers.timeout = setTimeout(() => {
         fail(new Error("Console Wallet did not confirm the connection."));
       }, APPROVAL_TIMEOUT_MS);
 
@@ -1128,11 +1130,13 @@ export class ConsoleCip103Adapter implements WalletAdapter {
     return new Promise((resolve, reject) => {
       let settled = false;
       const unlisten: Array<() => void> = [];
-      let interval: ReturnType<typeof setInterval> | undefined;
-      let timeout: ReturnType<typeof setTimeout> | undefined;
+      const timers: {
+        interval?: ReturnType<typeof setInterval>;
+        timeout?: ReturnType<typeof setTimeout>;
+      } = {};
       const stop = () => {
-        if (interval) clearInterval(interval);
-        if (timeout) clearTimeout(timeout);
+        if (timers.interval) clearInterval(timers.interval);
+        if (timers.timeout) clearTimeout(timers.timeout);
         for (const undo of unlisten) undo();
       };
       const succeed = (session: AdapterConnectResult) => {
@@ -1169,8 +1173,8 @@ export class ConsoleCip103Adapter implements WalletAdapter {
         provider.on?.(event, onWalletEvent);
         unlisten.push(() => provider.removeListener?.(event, onWalletEvent));
       }
-      interval = setInterval(look, 500);
-      timeout = setTimeout(() => {
+      timers.interval = setInterval(look, 500);
+      timers.timeout = setTimeout(() => {
         fail(new Error("Console Wallet did not confirm the connection."));
       }, APPROVAL_TIMEOUT_MS);
       void connectPromise.then(

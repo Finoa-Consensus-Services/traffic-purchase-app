@@ -14,7 +14,7 @@ export function isWalletRpcProvider(value: unknown): value is WalletRpcProvider 
   );
 }
 
-export type WalletListFilter = {
+type WalletListFilter = {
   requiredCapabilities?: string[];
   includeExperimental?: boolean;
 };

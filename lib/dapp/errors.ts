@@ -57,7 +57,7 @@ export function sanitizeProviderErrorMessage(message: string): string {
 }
 
 /** Normalize wallet / SDK failures to a CIP-0103 `JsonRpcError` when possible. */
-export function normalizeProviderError(error: unknown) {
+function normalizeProviderError(error: unknown) {
   return toJsonRpcError(error);
 }
 

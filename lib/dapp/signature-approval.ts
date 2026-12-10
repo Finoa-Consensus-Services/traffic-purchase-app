@@ -7,7 +7,7 @@ const listeners = new Set<SignatureListener>();
  * `signature`, `signedBy`, and `party`. Loop emits that only after those three
  * check out. A signed status missing any of them is not approval.
  */
-export function signatureApprovalCommandId(event: unknown): string | null {
+function signatureApprovalCommandId(event: unknown): string | null {
   if (!event || typeof event !== "object") return null;
   const record = event as {
     status?: unknown;

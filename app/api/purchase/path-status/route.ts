@@ -11,7 +11,20 @@ export async function GET(request: Request) {
   }
   const token = bearerFrom(request);
   const probeSender = request.headers.get("x-probe-sender")?.trim() || null;
-  const synchronizerId = new URL(request.url).searchParams.get("synchronizerId");
+  const synchronizerId = new URL(request.url).searchParams.get("synchronizerId")?.trim() || null;
+  if (
+    (probeSender && probeSender.length > 512) ||
+    (synchronizerId && synchronizerId.length > 512)
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "x-probe-sender and synchronizerId must be 512 characters or fewer.",
+        proxy: isScanProxy(),
+      },
+      { status: 400 },
+    );
+  }
   try {
     const pathStatus = await resolvePurchasePath(token, {
       probeSenderPartyId: probeSender,

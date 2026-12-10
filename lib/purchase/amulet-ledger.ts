@@ -15,7 +15,7 @@ export type AmuletHolding = {
 export const HOLDING_INTERFACE_ID =
   "#splice-api-token-holding-v1:Splice.Api.Token.HoldingV1:Holding";
 
-export const HOLDING_INTERFACE_ID_V2 =
+const HOLDING_INTERFACE_ID_V2 =
   "#splice-api-token-holding-v2:Splice.Api.Token.HoldingV2:Holding";
 
 const AMULET_TEMPLATE_IDS = [

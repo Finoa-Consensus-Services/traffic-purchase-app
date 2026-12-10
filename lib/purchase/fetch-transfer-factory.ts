@@ -36,17 +36,6 @@ function factoryBody(
   return { choiceArguments, excludeDebugFields };
 }
 
-export async function fetchTransferFactoryContext(
-  choiceArguments: TransferFactoryChoiceArguments,
-  synchronizerId: string,
-): Promise<TransferFactoryContext> {
-  const result = await fetchTransferFactoryContextDetailed(
-    choiceArguments,
-    synchronizerId,
-  );
-  return result.context;
-}
-
 export async function fetchTransferFactoryContextDetailed(
   choiceArguments: TransferFactoryChoiceArguments,
   synchronizerId: string,

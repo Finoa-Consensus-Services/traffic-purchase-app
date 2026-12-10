@@ -4,7 +4,7 @@ import {
   type WalletFailurePhase,
 } from "@/lib/dapp/errors";
 
-export const WALLET_INTERACTION_EVENT = "traffic-purchase:wallet-interaction";
+const WALLET_INTERACTION_EVENT = "traffic-purchase:wallet-interaction";
 
 export type WalletInteraction = {
   walletId: string;
@@ -13,7 +13,7 @@ export type WalletInteraction = {
   failure?: ProviderFailureDiagnostic;
 };
 
-export const reportWalletInteraction = (detail: WalletInteraction): void => {
+const reportWalletInteraction = (detail: WalletInteraction): void => {
   if (
     typeof window === "undefined" ||
     typeof window.dispatchEvent !== "function"

@@ -35,7 +35,7 @@ export type SubmitProvider = TxListener<TxChangedEvent> & {
   request(args: { method: "prepareExecute"; params: PrepareExecuteParams }): Promise<unknown>;
 };
 
-export type PartyLayerSubmitReceipt = {
+type PartyLayerSubmitReceipt = {
   updateId?: string;
   commandId?: string;
   transactionHash?: string;

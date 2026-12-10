@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
-export const PRICE_ESTIMATE_NOTE =
+const PRICE_ESTIMATE_NOTE =
   "Estimated using Canton's protocol CC/USD rate (the median of Super Validator votes recorded on each open mining round, not a market price). Final amounts can shift if a new round opens before execution.";
 
 export const CC_RATE_NOTE =

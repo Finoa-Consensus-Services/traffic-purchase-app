@@ -8,7 +8,7 @@ const MARKETING_APP: Record<string, string> = {
   "testnet.trafficpurchase.cc": "https://app-testnet.trafficpurchase.cc/",
 };
 
-export function hostnameFromHeader(value: string | null): string {
+function hostnameFromHeader(value: string | null): string {
   return value?.split(",")[0]?.trim().toLowerCase().replace(/:\d+$/, "") ?? "";
 }
 

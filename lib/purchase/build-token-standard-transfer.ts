@@ -6,10 +6,6 @@ import {
 } from "@/lib/purchase/token-standard-constants";
 import { memoWithRawSynchronizerId } from "@/lib/purchase/memo";
 import { rawSynchronizerId } from "@/lib/purchase/synchronizer-id";
-import {
-  selectInputAmuletCids,
-  type LedgerApiFn,
-} from "@/lib/purchase/amulet-ledger";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -72,42 +68,4 @@ export function buildTokenStandardTransferRequest(input: {
       },
     ],
   };
-}
-
-export async function buildTokenStandardTransferPrepareExecute(
-  ledgerApi: LedgerApiFn,
-  input: {
-    factory: TransferFactoryContext;
-    senderPartyId: string;
-    receiverPartyId: string;
-    ccAmount: number;
-    instrumentAdmin: string;
-    memo: string;
-    synchronizerId: string;
-    commandId?: string;
-  },
-): Promise<PrepareExecuteParams> {
-  const inputHoldingCids = await selectInputAmuletCids(
-    ledgerApi,
-    input.senderPartyId,
-    input.ccAmount,
-  );
-  const { buildTransferChoiceArguments } = await import(
-    "@/lib/purchase/build-transfer-choice-args"
-  );
-  const choiceArguments = buildTransferChoiceArguments({
-    senderPartyId: input.senderPartyId,
-    receiverPartyId: input.receiverPartyId,
-    ccAmount: input.ccAmount,
-    instrumentAdmin: input.instrumentAdmin,
-    inputHoldingCids,
-    memo: input.memo,
-  });
-  return buildTokenStandardTransferRequest({
-    factory: input.factory,
-    choiceArguments,
-    providerPartyId: input.senderPartyId,
-    synchronizerId: input.synchronizerId,
-    commandId: input.commandId,
-  });
 }

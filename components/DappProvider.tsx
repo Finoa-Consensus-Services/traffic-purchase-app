@@ -47,6 +47,7 @@ import {
   LOCAL_PREVIEW_WALLET_ID,
   isWalletUrl,
   localPreviewWalletEnabled,
+  safeApprovalUrl,
 } from "@/lib/local-preview";
 import { normalizeWalletList, primaryWallet } from "@/lib/dapp/normalize";
 import { isWalletRpcProvider } from "@/lib/dapp/party-layer-provider";
@@ -182,8 +183,9 @@ export function DappProvider({
   useEffect(
     () =>
       subscribeWalletInteractions((interaction) => {
-        if (interaction.approvalUrl) {
-          setApprovalUrl(interaction.approvalUrl);
+        const nextUrl = safeApprovalUrl(interaction.approvalUrl);
+        if (nextUrl) {
+          setApprovalUrl(nextUrl);
           setError(null);
         }
         if (interaction.error) setError(interaction.error);

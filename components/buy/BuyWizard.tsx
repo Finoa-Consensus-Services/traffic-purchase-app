@@ -56,6 +56,7 @@ import {
   type SavedValidator,
 } from "@/lib/validator/address-book";
 import { normalizeMemberId } from "@/lib/validator/normalize-member-id";
+import { safeApprovalUrl } from "@/lib/local-preview";
 
 type Step = "target" | "quote" | "review" | "processing" | "rejected" | "complete";
 type AmountMode = "bytes" | "usd" | "cc";
@@ -212,7 +213,9 @@ export function BuyWizard() {
     restoredPending ? "processing" : (restored?.step ?? "target"),
   );
   const stepRef = useRef(step);
-  stepRef.current = step;
+  useEffect(() => {
+    stepRef.current = step;
+  }, [step]);
   const [furthestRailIndex, setFurthestRailIndex] = useState(() =>
     RAIL.indexOf(railStepFor(restoredPending ? "processing" : (restored?.step ?? "target"))),
   );
@@ -220,7 +223,7 @@ export function BuyWizard() {
   const [rawAmount, setRawAmount] = useState(restored?.rawAmount ?? "");
   const [requestedBytes, setRequestedBytes] = useState<number | null>(restored?.requestedBytes ?? null);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
-  const [clockTick, setClockTick] = useState(0);
+  const [nowLocalMs, setNowLocalMs] = useState(() => Date.now());
   const [quoteRefreshError, setQuoteRefreshError] = useState<string | null>(null);
   const [roundBlocked, setRoundBlocked] = useState(false);
   const [reviewChecked, setReviewChecked] = useState(false);
@@ -265,7 +268,7 @@ export function BuyWizard() {
   }, [walletPrimaryAccount?.partyId]);
 
   useEffect(() => {
-    const id = window.setInterval(() => setClockTick((value) => value + 1), 1000);
+    const id = window.setInterval(() => setNowLocalMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -431,7 +434,7 @@ export function BuyWizard() {
     // The baseline is the lookup already on screen. Later reads must not reset it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [amountQuote?.bytes, domainId, selectedMemberId, step]);
-  const nowMs = useMemo(() => Date.now() + serverOffsetMs, [clockTick, serverOffsetMs]);
+  const nowMs = nowLocalMs + serverOffsetMs;
   const clock = quote ? quoteClock(quote.validUntil, nowMs) : null;
   const roundContractId = quote?.round?.contractId ?? null;
   const submissionOpen = Boolean(
@@ -456,9 +459,11 @@ export function BuyWizard() {
   const quoteRef = useRef(quote);
   const requestedBytesRef = useRef(requestedBytes);
   const modeRef = useRef(mode);
-  quoteRef.current = quote;
-  requestedBytesRef.current = requestedBytes;
-  modeRef.current = mode;
+  useEffect(() => {
+    quoteRef.current = quote;
+    requestedBytesRef.current = requestedBytes;
+    modeRef.current = mode;
+  }, [mode, quote, requestedBytes]);
 
   const commitQuote = useCallback((body: QuoteResponse) => {
     const previous = quoteRef.current;
@@ -506,9 +511,12 @@ export function BuyWizard() {
     return { ccChanged, submittable };
   }, [purchase]);
   const commitQuoteRef = useRef(commitQuote);
-  commitQuoteRef.current = commitQuote;
+  useEffect(() => {
+    commitQuoteRef.current = commitQuote;
+  }, [commitQuote]);
   const receiptPartyRef = useRef<string | null>(null);
   const connectedPartyId = walletPrimaryAccount?.partyId ?? "";
+  const clearPurchaseOutcome = purchase.clearOutcome;
 
   useEffect(() => {
     if (step !== "complete") {
@@ -518,14 +526,14 @@ export function BuyWizard() {
     if (!connectedPartyId) return;
     if (walletSwitchLeavesReceipt(receiptPartyRef.current, connectedPartyId)) {
       receiptPartyRef.current = null;
-      purchase.clearOutcome();
+      clearPurchaseOutcome();
       setAgreed(false);
       setJurisdictionConfirmed(false);
       setStep("review");
       return;
     }
     receiptPartyRef.current = connectedPartyId;
-  }, [connectedPartyId, purchase.clearOutcome, step]);
+  }, [clearPurchaseOutcome, connectedPartyId, step]);
 
   const handleRetryQuote = async () => {
     setQuoteError(null);
@@ -1483,8 +1491,8 @@ export function BuyWizard() {
               <p className="text-lg font-bold tracking-tight" aria-live="polite">
                 {purchase.phase ?? "Waiting for wallet"}
               </p>
-              {purchase.approvalUrl ? (
-                <a className={primaryButton} href={purchase.approvalUrl} target="_blank" rel="noreferrer">
+              {safeApprovalUrl(purchase.approvalUrl) ? (
+                <a className={primaryButton} href={safeApprovalUrl(purchase.approvalUrl)!} target="_blank" rel="noreferrer">
                   Open wallet
                 </a>
               ) : null}

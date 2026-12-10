@@ -79,6 +79,17 @@ function createPartyLayerValaAdapter(host: string): OfficialProviderAdapter {
     messages,
     openPopup: (url) => {
       if (typeof window === "undefined") return null;
+      if (url !== "about:blank") {
+        let parsed: URL;
+        try {
+          parsed = new URL(url);
+        } catch {
+          return null;
+        }
+        if (parsed.origin !== walletHost) {
+          return null;
+        }
+      }
       const popup = window.open(
         url,
         "vala-wallet",

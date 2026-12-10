@@ -4,7 +4,7 @@ export const VALIDATORS_COOKIE_NAME = "traffic-purchase-validators";
 export const MAX_SAVED_VALIDATORS = 20;
 export const MAX_VALIDATOR_LABEL_LENGTH = 40;
 /** Stay under the browser's ~4 KB cookie limit, including the name and attributes. */
-export const MAX_VALIDATOR_COOKIE_VALUE_LENGTH = 3800;
+const MAX_VALIDATOR_COOKIE_VALUE_LENGTH = 3800;
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
 export type SavedValidator = {

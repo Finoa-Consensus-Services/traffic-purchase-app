@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { WalletModal } from "@partylayer/react";
 import { installPopupCapture } from "@/lib/dapp/popup-capture";
+import { safeApprovalUrl } from "@/lib/local-preview";
 
 export function PartyLayerModal({
   open,
@@ -16,12 +17,18 @@ export function PartyLayerModal({
   const [approvalUrl, setApprovalUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) {
+    if (!open) return;
+    const stop = installPopupCapture((url) => {
+      const safe = safeApprovalUrl(url);
+      if (safe) setApprovalUrl(safe);
+    });
+    return () => {
+      stop();
       setApprovalUrl(null);
-      return;
-    }
-    return installPopupCapture(setApprovalUrl);
+    };
   }, [open]);
+
+  const safeHref = safeApprovalUrl(approvalUrl);
 
   return (
     <>
@@ -30,10 +37,10 @@ export function PartyLayerModal({
         onClose={onClose}
         onConnect={onConnect ? () => onConnect() : undefined}
       />
-      {open && approvalUrl ? (
+      {open && safeHref ? (
         <a
           className="fixed right-4 bottom-4 z-[100] inline-flex h-12 items-center justify-center rounded-full bg-accent px-5 text-sm font-bold text-white"
-          href={approvalUrl}
+          href={safeHref}
           target="_blank"
           rel="noreferrer"
         >

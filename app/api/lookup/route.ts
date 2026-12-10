@@ -93,6 +93,12 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  if (query.length > 512 || domainId.length > 512) {
+    return NextResponse.json(
+      { ok: false, error: "Participant, party, and synchronizer ids must be 512 characters or fewer" },
+      { status: 400 },
+    );
+  }
   if (uiFixturesEnabled()) {
     return NextResponse.json(fixtureLookup(query));
   }

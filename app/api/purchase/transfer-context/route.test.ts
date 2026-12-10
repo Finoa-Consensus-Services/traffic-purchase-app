@@ -114,6 +114,29 @@ test("POST /api/purchase/transfer-context validates JSON and required fields", a
     jsonRequest({ senderPartyId: "alice::1", receiverPartyId: "rx::1", memberId: "PAR::m", ccAmount: 0 }),
   );
   assert.equal(missing.status, 400);
+
+  const oversizedParty = await POST(
+    jsonRequest({
+      senderPartyId: "a".repeat(513),
+      receiverPartyId: RESERVED_TRAFFIC_PURCHASE_RECEIVER_PARTY_ID,
+      memberId: "PAR::m",
+      ccAmount: 100,
+      trafficAmountBytes: 200_000,
+    }),
+  );
+  assert.equal(oversizedParty.status, 400);
+
+  const tooManyHoldings = await POST(
+    jsonRequest({
+      senderPartyId: "alice::1220",
+      receiverPartyId: RESERVED_TRAFFIC_PURCHASE_RECEIVER_PARTY_ID,
+      memberId: "PAR::m",
+      ccAmount: 100,
+      trafficAmountBytes: 200_000,
+      inputHoldingCids: Array.from({ length: 51 }, (_, i) => `cid-${i}`),
+    }),
+  );
+  assert.equal(tooManyHoldings.status, 400);
 });
 
 test("POST /api/purchase/transfer-context normalizes memberId, filters holding cids, and builds memo", async () => {

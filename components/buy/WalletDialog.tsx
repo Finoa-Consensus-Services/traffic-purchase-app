@@ -6,7 +6,7 @@ import { useSmoothSize } from "@/components/buy/useSmoothSize";
 import { SDK_VERSION } from "@canton-network/dapp-sdk";
 import { useDappContext } from "@/components/DappProvider";
 import { useAmuletBalance } from "@/hooks/useAmuletBalance";
-import { LOCAL_PREVIEW_WALLET_ID, isWalletUrl, localPreviewWalletEnabled } from "@/lib/local-preview";
+import { LOCAL_PREVIEW_WALLET_ID, isWalletUrl, localPreviewWalletEnabled, safeApprovalUrl } from "@/lib/local-preview";
 
 const PartyLayerModal = dynamic(
   () => import("@/components/buy/PartyLayerModal").then((mod) => mod.PartyLayerModal),
@@ -73,7 +73,7 @@ export function WalletDialog({
     if (partyLayerOpen) return;
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
-  }, [open, partyLayerOpen]);
+  }, [dialogRef, open, partyLayerOpen]);
 
   useEffect(() => {
     if (!open) {
@@ -240,8 +240,8 @@ export function WalletDialog({
           </button>
         </div>
       ) : null}
-      {approvalUrl ? (
-        <a className={primaryButton} href={approvalUrl} target="_blank" rel="noreferrer">
+      {safeApprovalUrl(approvalUrl) ? (
+        <a className={primaryButton} href={safeApprovalUrl(approvalUrl)!} target="_blank" rel="noreferrer">
           Open wallet
         </a>
       ) : null}

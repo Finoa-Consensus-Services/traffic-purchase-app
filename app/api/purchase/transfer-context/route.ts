@@ -21,8 +21,13 @@ type TransferContextBody = {
   inputHoldingCids?: unknown;
 };
 
+const MAX_IDENTIFIER_LENGTH = 512;
+const MAX_HOLDING_CIDS = 50;
+
 function readParty(value: unknown): string | null {
-  return typeof value === "string" && value.trim().length > 0
+  return typeof value === "string" &&
+    value.trim().length > 0 &&
+    value.length <= MAX_IDENTIFIER_LENGTH
     ? value.trim()
     : null;
 }
@@ -52,12 +57,27 @@ export async function POST(request: Request) {
   const senderPartyId = readParty(body.senderPartyId);
   const receiverPartyId = readParty(body.receiverPartyId);
   const memberIdRaw = readParty(body.memberId);
+  const hasSynchronizerOverride =
+    body.synchronizerId !== undefined && body.synchronizerId !== null && body.synchronizerId !== "";
   const synchronizerIdOverride = readParty(body.synchronizerId);
   const ccAmount = readCcAmount(body.ccAmount);
   const trafficAmountBytes = readCcAmount(body.trafficAmountBytes);
+  if (hasSynchronizerOverride && !synchronizerIdOverride) {
+    return NextResponse.json(
+      { ok: false, error: "synchronizerId must be a valid identifier." },
+      { status: 400 },
+    );
+  }
+  if (Array.isArray(body.inputHoldingCids) && body.inputHoldingCids.length > MAX_HOLDING_CIDS) {
+    return NextResponse.json(
+      { ok: false, error: `At most ${MAX_HOLDING_CIDS} inputHoldingCids are allowed.` },
+      { status: 400 },
+    );
+  }
   const inputHoldingCids = Array.isArray(body.inputHoldingCids)
     ? body.inputHoldingCids.filter(
-        (id): id is string => typeof id === "string" && id.length > 0,
+        (id): id is string =>
+          typeof id === "string" && id.length > 0 && id.length <= MAX_IDENTIFIER_LENGTH,
       )
     : [];
 

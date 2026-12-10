@@ -19,8 +19,6 @@ export type ResolvedPurchasePath = PurchasePathStatus & {
   transferFactoryPathUsed: string | null;
 };
 
-export { pickTrafficReceiverPartyId };
-
 export async function probeTransferFactory(input: {
     receiverPartyId: string;
     synchronizerId: string;

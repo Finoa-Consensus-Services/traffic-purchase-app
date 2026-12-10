@@ -40,6 +40,11 @@ test("POST /api/lookup rejects scan-proxy with 404 and validates JSON/body field
 
   const missingField = await POST(jsonRequest({ query: "", domainId: "global-domain::1" }));
   assert.equal(missingField.status, 400);
+
+  const oversizedQuery = await POST(
+    jsonRequest({ query: "a".repeat(513), domainId: "global-domain::1" }),
+  );
+  assert.equal(oversizedQuery.status, 400);
 });
 
 test("POST /api/lookup queries traffic directly for member ids and clamps availableBytes at 0", async () => {

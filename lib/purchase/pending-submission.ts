@@ -6,7 +6,7 @@ export const PENDING_EXECUTE_GRACE_MS = 2 * 60 * 1000;
 /** Legacy purchases have no executeBefore, so they cannot block a retry forever. */
 export const PENDING_LEGACY_TTL_MS = 24 * 60 * 60 * 1000;
 
-export type PendingSubmissionPath = "token-standard" | "legacy";
+type PendingSubmissionPath = "token-standard" | "legacy";
 
 export type PendingSubmission = {
   commandId: string;
@@ -144,7 +144,7 @@ export function writePendingSubmission(
   }
 }
 
-export function clearPendingSubmission(storage: PendingStorage | null): void {
+function clearPendingSubmission(storage: PendingStorage | null): void {
   if (!storage) return;
   try {
     storage.removeItem(PENDING_SUBMISSION_KEY);
