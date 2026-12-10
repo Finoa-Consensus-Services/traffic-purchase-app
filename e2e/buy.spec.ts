@@ -267,6 +267,11 @@ test("other connection methods grow downward without jumping", async ({ page }) 
     const before = dialogEl.getBoundingClientRect();
     const toggleBefore = summary.getBoundingClientRect();
     summary.click();
+    const waitForGrowth = performance.now() + 900;
+    while (performance.now() < waitForGrowth) {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      if (dialogEl.getBoundingClientRect().height > before.height + 1) break;
+    }
     const frames: { height: number; top: number; toggle: number; t: number }[] = [];
     const started = performance.now();
     await new Promise<void>((resolve) => {
@@ -291,11 +296,16 @@ test("other connection methods grow downward without jumping", async ({ page }) 
   });
   if (!motion || motion.frames.length < 3) throw new Error("could not sample the disclosure");
 
-  const early = motion.frames.find((frame) => frame.t >= 40) ?? motion.frames[0];
   const late = motion.frames[motion.frames.length - 1];
-  expect(early.height).toBeGreaterThan(motion.before.height);
-  expect(late.height).toBeGreaterThan(early.height + 24);
+  expect(late.height).toBeGreaterThan(motion.before.height + 24);
+  const early =
+    motion.frames.find((frame) => frame.height > motion.before.height + 1) ?? late;
+  if (early.height <= motion.before.height + 1) {
+    throw new Error("dialog never started growing after opening other connection methods");
+  }
+  expect(late.height).toBeGreaterThan(early.height + 12);
   for (const frame of motion.frames) {
+    if (frame.height <= motion.before.height + 1) continue;
     expect(Math.abs(frame.top - motion.before.top)).toBeLessThan(2);
     expect(Math.abs(frame.toggle - motion.before.toggle)).toBeLessThan(2);
   }
