@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { resetPublicPurchaseInputsCacheForTests } from "@/lib/purchase/public-purchase-inputs";
+import { RESERVED_TRAFFIC_PURCHASE_RECEIVER_PARTY_ID } from "@/lib/purchase/traffic-receiver";
 import { resetRegistryAuthCacheForTests } from "@/lib/server/registry-auth";
 import { POST } from "./route";
 
@@ -9,6 +10,7 @@ const envKeys = [
   "TRANSFER_REGISTRY_BASE_URL",
   "SCAN_TRANSFER_FACTORY_BASE_URL",
   "SCAN_TRANSFER_FACTORY_PATH",
+  "TRAFFIC_PURCHASE_RECEIVER_PARTY_ID",
   "NETWORK_INFO_URL",
   "REGISTRY_BEARER_TOKEN",
   "REGISTRY_REQUIRE_AUTH",
@@ -119,7 +121,7 @@ test("POST /api/purchase/transfer-context normalizes memberId, filters holding c
   const res = await POST(
     jsonRequest({
       senderPartyId: "alice::1220",
-      receiverPartyId: "splice_traffic-manager::1220",
+      receiverPartyId: RESERVED_TRAFFIC_PURCHASE_RECEIVER_PARTY_ID,
       memberId: "1220bare",
       synchronizerId: "global-domain::1220",
       ccAmount: "157.89",
@@ -144,19 +146,57 @@ test("POST /api/purchase/transfer-context normalizes memberId, filters holding c
   assert.equal(body.choiceArguments.transfer.amount, "162.6016260163");
 });
 
-test("POST /api/purchase/transfer-context returns 502 on synchronizer mismatch", async () => {
+test("POST /api/purchase/transfer-context rejects unconfigured receiverPartyId with 400", async () => {
+  let calledFetch = false;
+  globalThis.fetch = (async () => {
+    calledFetch = true;
+    return new Response("unexpected", { status: 500 });
+  }) as typeof fetch;
+
+  const rejected = await POST(
+    jsonRequest({
+      senderPartyId: "alice::1220",
+      receiverPartyId: "attacker::1220deadbeef",
+      memberId: "PAR::m",
+      synchronizerId: "global-domain::1220",
+      ccAmount: 100,
+      trafficAmountBytes: 200_000,
+    }),
+  );
+  assert.equal(rejected.status, 400);
+  assert.equal(calledFetch, false);
+  const rejectedBody = (await rejected.json()) as { ok: boolean; error: string };
+  assert.equal(rejectedBody.ok, false);
+  assert.match(rejectedBody.error, /configured traffic-purchase receiver/);
+
+  process.env.TRAFFIC_PURCHASE_RECEIVER_PARTY_ID = "custom-receiver::1220";
+  mockPublicRegistry();
+  const allowedOverride = await POST(
+    jsonRequest({
+      senderPartyId: "alice::1220",
+      receiverPartyId: "custom-receiver::1220",
+      memberId: "PAR::m",
+      synchronizerId: "global-domain::1220",
+      ccAmount: 100,
+      trafficAmountBytes: 200_000,
+    }),
+  );
+  assert.equal(allowedOverride.status, 200);
+});
+
+test("POST /api/purchase/transfer-context returns 400 on synchronizer mismatch", async () => {
   mockPublicRegistry();
   const res = await POST(
     jsonRequest({
       senderPartyId: "alice::1220",
-      receiverPartyId: "splice_traffic-manager::1220",
+      receiverPartyId: RESERVED_TRAFFIC_PURCHASE_RECEIVER_PARTY_ID,
       memberId: "PAR::m",
       synchronizerId: "global-domain::wrong",
       ccAmount: 100,
       trafficAmountBytes: 200_000,
     }),
   );
-  assert.equal(res.status, 502);
+  assert.equal(res.status, 400);
   const body = (await res.json()) as { ok: boolean; error: string };
   assert.equal(body.ok, false);
   assert.match(body.error, /not global-domain::wrong/);

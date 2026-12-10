@@ -4,6 +4,8 @@ export const HSTS_VALUE = "max-age=86400";
 const HTTPS_HOSTS = new Set([
   "devnet.trafficpurchase.cc",
   "app-devnet.trafficpurchase.cc",
+  "testnet.trafficpurchase.cc",
+  "app-testnet.trafficpurchase.cc",
 ]);
 
 export type TransportRequest = {

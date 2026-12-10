@@ -35,7 +35,7 @@ test("scanBaseUrl trims trailing slashes and isScanProxy detects /scan-proxy", (
   assert.equal(isScanProxy(), true);
 });
 
-test("bearerFrom prefers x-scan-token header over SCAN_BEARER_TOKEN", () => {
+test("bearerFrom prefers x-scan-token header over SCAN_BEARER_TOKEN outside production", () => {
   process.env.SCAN_BEARER_TOKEN = "env-token";
   const fromHeader = new Request("http://localhost/api/quote", {
     headers: { "x-scan-token": "header-token" },
@@ -46,6 +46,27 @@ test("bearerFrom prefers x-scan-token header over SCAN_BEARER_TOKEN", () => {
 
   delete process.env.SCAN_BEARER_TOKEN;
   assert.equal(bearerFrom(fromEnv), undefined);
+});
+
+test("bearerFrom ignores x-scan-token header in production", () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  try {
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    process.env.SCAN_BEARER_TOKEN = "env-token";
+    const fromHeader = new Request("http://localhost/api/quote", {
+      headers: { "x-scan-token": "untrusted-client-token" },
+    });
+    assert.equal(bearerFrom(fromHeader), "env-token");
+
+    delete process.env.SCAN_BEARER_TOKEN;
+    assert.equal(bearerFrom(fromHeader), undefined);
+  } finally {
+    if (prevNodeEnv === undefined) {
+      delete (process.env as Record<string, string | undefined>).NODE_ENV;
+    } else {
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+    }
+  }
 });
 
 test("scanGet and scanPost attach Authorization without double-prefixing Bearer", async () => {

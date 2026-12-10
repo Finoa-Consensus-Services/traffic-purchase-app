@@ -17,4 +17,5 @@ graphify-out/**/*
 docs/*
 !docs/test-cases.md
 !docs/threat-model.md
+!docs/security-check-m2.md
 .gstack/

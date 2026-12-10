@@ -7,6 +7,7 @@ import { loadPublicPurchaseInputs } from "@/lib/purchase/public-purchase-inputs"
 import { normalizeMemberId } from "@/lib/validator/normalize-member-id";
 import { tokenStandardCcFromBytes } from "@/lib/pricing";
 import { formatCcAmount } from "@/lib/purchase/token-standard-constants";
+import { pickTrafficReceiverPartyId } from "@/lib/purchase/traffic-receiver";
 
 export const dynamic = "force-dynamic";
 
@@ -77,6 +78,17 @@ export async function POST(request: Request) {
     );
   }
 
+  const expectedReceiverPartyId = pickTrafficReceiverPartyId();
+  if (receiverPartyId !== expectedReceiverPartyId) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `receiverPartyId must match the configured traffic-purchase receiver (${expectedReceiverPartyId}).`,
+      },
+      { status: 400 },
+    );
+  }
+
   const memberId = normalizeMemberId(memberIdRaw);
 
   try {
@@ -85,8 +97,12 @@ export async function POST(request: Request) {
       synchronizerIdOverride &&
       synchronizerIdOverride !== inputs.synchronizerId
     ) {
-      throw new Error(
-        `Public registry synchronizer is ${inputs.synchronizerId}, not ${synchronizerIdOverride}.`,
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Public registry synchronizer is ${inputs.synchronizerId}, not ${synchronizerIdOverride}.`,
+        },
+        { status: 400 },
       );
     }
     const synchronizerId = inputs.synchronizerId;

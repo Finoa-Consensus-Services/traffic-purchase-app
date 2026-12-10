@@ -21,9 +21,11 @@ export function isScanProxy(): boolean {
 
 /** Bearer for Scan pricing routes. Not used for the token registry. */
 export function bearerFrom(request: Request): string | undefined {
-  const header = request.headers.get("x-scan-token")?.trim();
-  if (header) {
-    return header;
+  if (process.env.NODE_ENV !== "production") {
+    const header = request.headers.get("x-scan-token")?.trim();
+    if (header) {
+      return header;
+    }
   }
   const fromEnv = process.env.SCAN_BEARER_TOKEN?.trim();
   return fromEnv || undefined;

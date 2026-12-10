@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { HSTS_VALUE, transportDecision, type TransportRequest } from "./https-transport";
 
-const HOSTS = ["devnet.trafficpurchase.cc", "app-devnet.trafficpurchase.cc"] as const;
+const HOSTS = [
+  "devnet.trafficpurchase.cc",
+  "app-devnet.trafficpurchase.cc",
+  "testnet.trafficpurchase.cc",
+  "app-testnet.trafficpurchase.cc",
+] as const;
 
 function request(proto: string | null, host: string, path = "/buy?amount=1"): TransportRequest {
   return {
