@@ -64,12 +64,12 @@ function clearMotionStyles(dialog: HTMLElement | null, body: HTMLElement | null)
  */
 export function useSmoothDisclosure(
   dialogRef: RefObject<HTMLDialogElement | null>,
+  detailsRef: RefObject<HTMLDetailsElement | null>,
+  bodyRef: RefObject<HTMLDivElement | null>,
   dialogMotion: DialogMotionControls,
   active: boolean,
 ) {
   const { sync: syncDialogSize, cancel: cancelDialogSize } = dialogMotion;
-  const detailsRef = useRef<HTMLDetailsElement>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const phase = useRef<Phase>("closed");
   const generation = useRef(0);
@@ -126,7 +126,7 @@ export function useSmoothDisclosure(
     }
     phase.current = "open";
     syncDialogSize();
-  }, [dialogRef, syncDialogSize]);
+  }, [bodyRef, dialogRef, syncDialogSize]);
 
   const animateOpen = useCallback(() => {
     const dialog = dialogRef.current;
@@ -177,7 +177,7 @@ export function useSmoothDisclosure(
     phase.current = "opening";
     const listenTarget = Math.abs(contentHeight - startBody) > 1 ? body : dialog;
     finishMotion(listenTarget, releaseOpen);
-  }, [cancelDialogSize, dialogRef, finishMotion, releaseOpen]);
+  }, [bodyRef, cancelDialogSize, dialogRef, finishMotion, releaseOpen]);
 
   useLayoutEffect(() => {
     animateOpenRef.current = animateOpen;
@@ -241,7 +241,7 @@ export function useSmoothDisclosure(
     phase.current = "closing";
     const listenTarget = startBody > 1 ? body : dialog;
     finishMotion(listenTarget, completeClose);
-  }, [cancelDialogSize, dialogRef, finishMotion]);
+  }, [bodyRef, cancelDialogSize, dialogRef, finishMotion]);
 
   useLayoutEffect(() => {
     if (!active) {
@@ -260,7 +260,7 @@ export function useSmoothDisclosure(
       clearMotionStyles(dialogRef.current, bodyRef.current);
       syncDialogSize();
     }
-  }, [active, dialogRef, expanded, syncDialogSize]);
+  }, [active, bodyRef, dialogRef, expanded, syncDialogSize]);
 
   useEffect(() => {
     if (!active) return;
@@ -291,7 +291,7 @@ export function useSmoothDisclosure(
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [active, dialogRef, releaseOpen, syncDialogSize]);
+  }, [active, bodyRef, dialogRef, releaseOpen, syncDialogSize]);
 
   useEffect(() => {
     return () => {
@@ -339,7 +339,7 @@ export function useSmoothDisclosure(
       }
       animateClosed();
     },
-    [animateClosed, animateOpen, cancelDialogSize, dialogRef, syncDialogSize],
+    [animateClosed, animateOpen, bodyRef, cancelDialogSize, dialogRef, syncDialogSize],
   );
 
   const closePanel = useCallback(() => {
@@ -349,7 +349,7 @@ export function useSmoothDisclosure(
     phase.current = "closed";
     setExpanded(false);
     clearMotionStyles(dialogRef.current, bodyRef.current);
-  }, [dialogRef]);
+  }, [bodyRef, dialogRef]);
 
   const reset = useCallback(() => {
     cancelMotion.current?.();
@@ -365,7 +365,7 @@ export function useSmoothDisclosure(
       setExpanded(true);
     }
     clearMotionStyles(dialog, body);
-  }, [dialogRef]);
+  }, [bodyRef, dialogRef]);
 
-  return { detailsRef, bodyRef, expanded, toggle, reset, closePanel };
+  return { expanded, toggle, reset, closePanel };
 }

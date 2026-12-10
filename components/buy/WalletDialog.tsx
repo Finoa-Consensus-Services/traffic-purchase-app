@@ -33,11 +33,19 @@ export function WalletDialog({
     sync: syncDialogSize,
     cancel: cancelDialogSize,
   } = useSmoothSize<HTMLDialogElement>({ dialog: true });
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const disclosureBodyRef = useRef<HTMLDivElement>(null);
   const dialogMotion = useMemo(
     () => ({ sync: syncDialogSize, cancel: cancelDialogSize }),
     [syncDialogSize, cancelDialogSize],
   );
-  const otherMethods = useSmoothDisclosure(dialogRef, dialogMotion, open);
+  const { expanded, toggle, reset, closePanel } = useSmoothDisclosure(
+    dialogRef,
+    detailsRef,
+    disclosureBodyRef,
+    dialogMotion,
+    open,
+  );
   const {
     ready,
     status,
@@ -87,12 +95,12 @@ export function WalletDialog({
     } else if (!open && dialog.open) {
       cancelDialogSize();
       dialog.close();
-      otherMethods.reset();
+      reset();
     } else if (!open) {
       cancelDialogSize();
-      otherMethods.reset();
+      reset();
     }
-  }, [dialogRef, open, partyLayerOpen, syncDialogSize, cancelDialogSize, otherMethods.reset]);
+  }, [dialogRef, open, partyLayerOpen, syncDialogSize, cancelDialogSize, reset]);
 
   useEffect(() => {
     if (!open) {
@@ -103,8 +111,8 @@ export function WalletDialog({
   }, [open, refreshWallets]);
 
   useEffect(() => {
-    if (!showChooser) otherMethods.closePanel();
-  }, [showChooser, otherMethods.closePanel]);
+    if (!showChooser) closePanel();
+  }, [showChooser, closePanel]);
 
   const handleDialogClose = () => {
     if (ignoreNextDialogClose.current) {
@@ -122,7 +130,7 @@ export function WalletDialog({
     ignoreNextDialogClose.current = true;
     cancelDialogSize();
     dialogRef.current?.close();
-    otherMethods.reset();
+    reset();
     const openPicker = () => setPartyLayerOpen(true);
     if (connected || error) {
       void disconnectWallet().finally(openPicker);
@@ -343,14 +351,14 @@ export function WalletDialog({
                 >
                   Connect Wallet
                 </button>
-                <details ref={otherMethods.detailsRef} open={otherMethods.expanded}>
+                <details ref={detailsRef} open={expanded}>
                   <summary
                     className="flex h-12 cursor-pointer list-none items-center justify-center rounded-full border border-line bg-surface px-5 text-sm font-bold tracking-tight text-primary"
-                    onClick={otherMethods.toggle}
+                    onClick={toggle}
                   >
                     Other connection methods
                   </summary>
-                  <div ref={otherMethods.bodyRef}>
+                  <div ref={disclosureBodyRef}>
                     <div className="grid gap-3 pt-3">{legacyChooser}</div>
                   </div>
                 </details>

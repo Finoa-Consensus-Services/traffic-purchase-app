@@ -290,8 +290,8 @@ export function useSmoothSize<T extends HTMLElement>(options?: SmoothSizeOptions
   }, [clearPending, isDialog]);
 
   useEffect(() => {
+    const el = ref.current;
     return () => {
-      const el = ref.current;
       // Strict mode re-runs this cleanup while the node is still mounted.
       // Releasing the height there snaps the box open before the first paint.
       if (el?.isConnected) return;
