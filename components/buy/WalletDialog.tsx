@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { useSmoothDisclosure } from "@/components/buy/useSmoothDisclosure";
 import { useSmoothSize } from "@/components/buy/useSmoothSize";
 import { SDK_VERSION } from "@canton-network/dapp-sdk";
 import { useDappContext } from "@/components/DappProvider";
@@ -27,7 +28,16 @@ export function WalletDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const dialogRef = useSmoothSize<HTMLDialogElement>();
+  const {
+    ref: dialogRef,
+    sync: syncDialogSize,
+    cancel: cancelDialogSize,
+  } = useSmoothSize<HTMLDialogElement>({ dialog: true });
+  const dialogMotion = useMemo(
+    () => ({ sync: syncDialogSize, cancel: cancelDialogSize }),
+    [syncDialogSize, cancelDialogSize],
+  );
+  const otherMethods = useSmoothDisclosure(dialogRef, dialogMotion, open);
   const {
     ready,
     status,
@@ -67,13 +77,22 @@ export function WalletDialog({
     if (loggedIn) setPartyLayerOpen(false);
   }, [connected, open, onClose]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (partyLayerOpen) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [dialogRef, open, partyLayerOpen]);
+    if (open && !dialog.open) {
+      dialog.showModal();
+      syncDialogSize();
+    } else if (!open && dialog.open) {
+      cancelDialogSize();
+      dialog.close();
+      otherMethods.reset();
+    } else if (!open) {
+      cancelDialogSize();
+      otherMethods.reset();
+    }
+  }, [dialogRef, open, partyLayerOpen, syncDialogSize, cancelDialogSize, otherMethods.reset]);
 
   useEffect(() => {
     if (!open) {
@@ -82,6 +101,10 @@ export function WalletDialog({
     }
     void refreshWallets();
   }, [open, refreshWallets]);
+
+  useEffect(() => {
+    if (!showChooser) otherMethods.closePanel();
+  }, [showChooser, otherMethods.closePanel]);
 
   const handleDialogClose = () => {
     if (ignoreNextDialogClose.current) {
@@ -97,7 +120,9 @@ export function WalletDialog({
     // that flow until PartyLayer itself closes, so Review does not show a
     // stale connection error behind the picker.
     ignoreNextDialogClose.current = true;
+    cancelDialogSize();
     dialogRef.current?.close();
+    otherMethods.reset();
     const openPicker = () => setPartyLayerOpen(true);
     if (connected || error) {
       void disconnectWallet().finally(openPicker);
@@ -318,11 +343,16 @@ export function WalletDialog({
                 >
                   Connect Wallet
                 </button>
-                <details>
-                  <summary className="flex h-12 list-none items-center justify-center rounded-full border border-line bg-surface px-5 text-sm font-bold tracking-tight text-primary">
+                <details ref={otherMethods.detailsRef} open={otherMethods.expanded}>
+                  <summary
+                    className="flex h-12 cursor-pointer list-none items-center justify-center rounded-full border border-line bg-surface px-5 text-sm font-bold tracking-tight text-primary"
+                    onClick={otherMethods.toggle}
+                  >
                     Other connection methods
                   </summary>
-                  <div className="mt-3 grid gap-3">{legacyChooser}</div>
+                  <div ref={otherMethods.bodyRef}>
+                    <div className="grid gap-3 pt-3">{legacyChooser}</div>
+                  </div>
                 </details>
               </>
             ) : (

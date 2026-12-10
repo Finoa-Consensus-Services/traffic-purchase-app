@@ -249,6 +249,244 @@ test("rejected signature returns to a declined screen", async ({ page }) => {
   await expect(main(page).getByText("1,000,000 bytes")).toBeVisible();
 });
 
+test("other connection methods grow downward without jumping", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1400 });
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
+  const dialog = await openWalletDialog(page);
+  await expect(dialog.getByRole("button", { name: "Playwright wallet" })).toHaveCount(0);
+  await expect
+    .poll(() => dialog.locator("details").evaluate((el) => el.textContent ?? ""))
+    .toContain("Playwright wallet");
+
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+
+  const motion = await page.evaluate(async () => {
+    const dialogEl = document.querySelector("dialog.vt-dialog");
+    const summary = dialogEl?.querySelector("summary");
+    if (!dialogEl || !summary) return null;
+    const before = dialogEl.getBoundingClientRect();
+    const toggleBefore = summary.getBoundingClientRect();
+    summary.click();
+    const frames: { height: number; top: number; toggle: number; t: number }[] = [];
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = () => {
+        const box = dialogEl.getBoundingClientRect();
+        const toggle = summary.getBoundingClientRect();
+        frames.push({
+          height: box.height,
+          top: box.top,
+          toggle: toggle.top,
+          t: performance.now() - started,
+        });
+        if (performance.now() - started < 520) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    return {
+      before: { height: before.height, top: before.top, toggle: toggleBefore.top },
+      frames,
+    };
+  });
+  if (!motion || motion.frames.length < 3) throw new Error("could not sample the disclosure");
+
+  const early = motion.frames.find((frame) => frame.t >= 40) ?? motion.frames[0];
+  const late = motion.frames[motion.frames.length - 1];
+  expect(early.height).toBeGreaterThan(motion.before.height);
+  expect(late.height).toBeGreaterThan(early.height + 24);
+  for (const frame of motion.frames) {
+    expect(Math.abs(frame.top - motion.before.top)).toBeLessThan(2);
+    expect(Math.abs(frame.toggle - motion.before.toggle)).toBeLessThan(2);
+  }
+  await expect(dialog.getByRole("button", { name: "Playwright wallet" })).toBeVisible();
+
+  await dialog.getByText("Other connection methods", { exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Playwright wallet" })).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const box = await dialog.boundingBox();
+      if (!box) return Number.POSITIVE_INFINITY;
+      return Math.abs(box.height - motion.before.height) + Math.abs(box.y - motion.before.top);
+    })
+    .toBeLessThan(3);
+});
+
+test("a tall connection list eases up just enough to stay on screen", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "traffic-purchase-saved-wallets",
+      JSON.stringify([
+        { label: "Walley", dappApiUrl: "https://api.dev.walley.cc/api/v0/dapp" },
+        { label: "Vala", dappApiUrl: "https://dev.vala-wallet.cc/api/dapp/v1" },
+        { label: "Console Wallet", dappApiUrl: "https://console.example/api/dapp/v1" },
+      ]),
+    );
+  });
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
+  const dialog = await openWalletDialog(page);
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+  await expect
+    .poll(() => dialog.locator("details").evaluate((el) => el.textContent ?? ""))
+    .toContain("Console Wallet");
+
+  const motion = await page.evaluate(async () => {
+    const dialogEl = document.querySelector("dialog.vt-dialog");
+    const summary = dialogEl?.querySelector("summary");
+    if (!dialogEl || !summary) return null;
+    const before = dialogEl.getBoundingClientRect();
+    summary.click();
+    const frames: { top: number; bottom: number; t: number }[] = [];
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = () => {
+        const box = dialogEl.getBoundingClientRect();
+        frames.push({ top: box.top, bottom: box.bottom, t: performance.now() - started });
+        if (performance.now() - started < 520) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    return { beforeTop: before.top, beforeHeight: before.height, frames, viewport: window.innerHeight };
+  });
+  if (!motion || motion.frames.length < 3) throw new Error("could not sample the disclosure");
+  const last = motion.frames[motion.frames.length - 1];
+  expect(last.top).toBeLessThan(motion.beforeTop - 12);
+  expect(last.bottom).toBeLessThanOrEqual(motion.viewport - 15);
+  expect(
+    motion.frames.some((frame) => frame.top < motion.beforeTop - 4 && frame.top > last.top + 4),
+  ).toBe(true);
+  for (let i = 1; i < motion.frames.length; i += 1) {
+    const prev = motion.frames[i - 1];
+    const curr = motion.frames[i];
+    expect(curr.top).toBeLessThanOrEqual(prev.top + 0.5);
+    expect(curr.bottom).toBeLessThanOrEqual(motion.viewport - 15);
+    const frameSpan = Math.max((curr.t - prev.t) / 16, 1);
+    expect(Math.abs(curr.top - prev.top) / frameSpan).toBeLessThan(24);
+  }
+});
+
+test("wallet dialog stays stable across add-form clamping, idle ticks, collapse, and viewport resize", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "traffic-purchase-saved-wallets",
+      JSON.stringify([
+        { label: "Walley", dappApiUrl: "https://api.dev.walley.cc/api/v0/dapp" },
+        { label: "Vala", dappApiUrl: "https://dev.vala-wallet.cc/api/dapp/v1" },
+        { label: "Console Wallet", dappApiUrl: "https://console.example/api/dapp/v1" },
+      ]),
+    );
+  });
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
+  const dialog = await openWalletDialog(page);
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+  await expect
+    .poll(() => dialog.locator("details").evaluate((el) => el.textContent ?? ""))
+    .toContain("Console Wallet");
+
+  const collapsed = await dialog.boundingBox();
+  if (!collapsed) throw new Error("collapsed dialog missing");
+
+  await dialog.getByText("Other connection methods", { exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Add a wallet" })).toBeVisible();
+  await page.waitForTimeout(480);
+
+  const addMotion = await page.evaluate(async () => {
+    const dialogEl = document.querySelector("dialog.vt-dialog") as HTMLElement | null;
+    const addBtn = dialogEl?.querySelector('button[aria-label="Add a wallet"]') as HTMLElement | null;
+    if (!dialogEl || !addBtn) return null;
+    addBtn.click();
+    const frames: { top: number; height: number; bottom: number }[] = [];
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = () => {
+        const box = dialogEl.getBoundingClientRect();
+        frames.push({ top: box.top, height: box.height, bottom: box.bottom });
+        if (performance.now() - started < 520) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    return { frames, viewport: window.innerHeight };
+  });
+  if (!addMotion) throw new Error("could not sample add-form growth");
+  for (const frame of addMotion.frames) {
+    expect(frame.bottom).toBeLessThanOrEqual(addMotion.viewport - 15);
+  }
+
+  const idleCheck = await page.evaluate(async () => {
+    const dialogEl = document.querySelector("dialog.vt-dialog") as HTMLElement | null;
+    if (!dialogEl) return null;
+    let locked = false;
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = () => {
+        if (dialogEl.style.height !== "" || dialogEl.style.overflow === "hidden") locked = true;
+        if (performance.now() - started < 1250) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    return { locked };
+  });
+  expect(idleCheck?.locked).toBe(false);
+
+  const closeMotion = await page.evaluate(async () => {
+    const dialogEl = document.querySelector("dialog.vt-dialog") as HTMLElement | null;
+    const summary = dialogEl?.querySelector("summary") as HTMLElement | null;
+    if (!dialogEl || !summary) return null;
+    summary.click();
+    const frames: { top: number; height: number }[] = [];
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = () => {
+        const box = dialogEl.getBoundingClientRect();
+        frames.push({ top: box.top, height: box.height });
+        if (performance.now() - started < 540) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    return frames;
+  });
+  if (!closeMotion || closeMotion.length < 3) throw new Error("could not sample clamped close");
+  for (let i = 1; i < closeMotion.length; i += 1) {
+    expect(closeMotion[i].height).toBeLessThanOrEqual(closeMotion[i - 1].height + 0.5);
+    expect(closeMotion[i].top).toBeGreaterThanOrEqual(closeMotion[i - 1].top - 0.5);
+  }
+  await expect
+    .poll(async () => {
+      const box = await dialog.boundingBox();
+      if (!box) return Number.POSITIVE_INFINITY;
+      return Math.abs(box.height - collapsed.height) + Math.abs(box.y - collapsed.y);
+    })
+    .toBeLessThan(3);
+
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await dialog.getByText("Other connection methods", { exact: true }).click();
+  await page.waitForTimeout(480);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await expect
+    .poll(async () => {
+      const box = await dialog.boundingBox();
+      if (!box) return Number.POSITIVE_INFINITY;
+      return box.y + box.height;
+    })
+    .toBeLessThanOrEqual(600 - 15);
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await expect
+    .poll(async () => {
+      const box = await dialog.boundingBox();
+      if (!box) return Number.POSITIVE_INFINITY;
+      return Math.abs(box.y + box.height / 2 - 500);
+    })
+    .toBeLessThan(5);
+});
+
 test("PartyLayer connect buys traffic and keeps the current wallet list collapsed", async ({ page }) => {
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   await quoteOneMegabyte(page);

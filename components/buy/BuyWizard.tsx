@@ -193,7 +193,7 @@ function shortParty(account: string) {
 
 export function BuyWizard() {
   const { primaryAccount: walletPrimaryAccount } = useDappContext();
-  const windowRef = useSmoothSize<HTMLDivElement>();
+  const { ref: windowRef } = useSmoothSize<HTMLDivElement>();
   const [restoredPending] = useState(() => readBrowserPendingSubmission());
   const [restored] = useState<BuyDraft | null>(() => readBrowserBuyDraft());
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
@@ -228,6 +228,7 @@ export function BuyWizard() {
   const [roundBlocked, setRoundBlocked] = useState(false);
   const [reviewChecked, setReviewChecked] = useState(false);
   const [walletOpen, setWalletOpen] = useState(false);
+  const closeWallet = useCallback(() => setWalletOpen(false), []);
   const [agreed, setAgreed] = useState(false);
   const [jurisdictionConfirmed, setJurisdictionConfirmed] = useState(false);
   const [checkingPrice, setCheckingPrice] = useState(false);
@@ -1649,7 +1650,7 @@ export function BuyWizard() {
       <div className="mx-auto w-full max-w-2xl">
         <SiteFooter contained />
       </div>
-      <WalletDialog open={walletOpen} onClose={() => setWalletOpen(false)} />
+      <WalletDialog open={walletOpen} onClose={closeWallet} />
     </>
   );
 }
