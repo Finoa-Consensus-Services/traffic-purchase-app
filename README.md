@@ -51,6 +51,7 @@ docker run --rm -p 3000:3000 --env-file .env.local traffic-purchase-app
 
 ## Docs
 
+- [docs/wallet-integration-exceptions.md](docs/wallet-integration-exceptions.md) — Loop, Vala, and remote-wallet behavior that a stock PartyLayer connection does not cover
 - [docs/test-cases.md](docs/test-cases.md) — unit, API route, and Playwright E2E test catalog
 - [docs/threat-model.md](docs/threat-model.md) — threat model and controls
 - [SECURITY.md](SECURITY.md) — how to report a vulnerability
