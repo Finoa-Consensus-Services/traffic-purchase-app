@@ -7,6 +7,7 @@ import { loadPublicPurchaseInputs } from "@/lib/purchase/public-purchase-inputs"
 import { normalizeMemberId } from "@/lib/validator/normalize-member-id";
 import { tokenStandardCcFromBytes } from "@/lib/pricing";
 import { formatCcAmount } from "@/lib/purchase/token-standard-constants";
+import { pickTrafficReceiverPartyId } from "@/lib/purchase/traffic-receiver";
 
 export const dynamic = "force-dynamic";
 
@@ -20,8 +21,13 @@ type TransferContextBody = {
   inputHoldingCids?: unknown;
 };
 
+const MAX_IDENTIFIER_LENGTH = 512;
+const MAX_HOLDING_CIDS = 50;
+
 function readParty(value: unknown): string | null {
-  return typeof value === "string" && value.trim().length > 0
+  return typeof value === "string" &&
+    value.trim().length > 0 &&
+    value.length <= MAX_IDENTIFIER_LENGTH
     ? value.trim()
     : null;
 }
@@ -51,12 +57,27 @@ export async function POST(request: Request) {
   const senderPartyId = readParty(body.senderPartyId);
   const receiverPartyId = readParty(body.receiverPartyId);
   const memberIdRaw = readParty(body.memberId);
+  const hasSynchronizerOverride =
+    body.synchronizerId !== undefined && body.synchronizerId !== null && body.synchronizerId !== "";
   const synchronizerIdOverride = readParty(body.synchronizerId);
   const ccAmount = readCcAmount(body.ccAmount);
   const trafficAmountBytes = readCcAmount(body.trafficAmountBytes);
+  if (hasSynchronizerOverride && !synchronizerIdOverride) {
+    return NextResponse.json(
+      { ok: false, error: "synchronizerId must be a valid identifier." },
+      { status: 400 },
+    );
+  }
+  if (Array.isArray(body.inputHoldingCids) && body.inputHoldingCids.length > MAX_HOLDING_CIDS) {
+    return NextResponse.json(
+      { ok: false, error: `At most ${MAX_HOLDING_CIDS} inputHoldingCids are allowed.` },
+      { status: 400 },
+    );
+  }
   const inputHoldingCids = Array.isArray(body.inputHoldingCids)
     ? body.inputHoldingCids.filter(
-        (id): id is string => typeof id === "string" && id.length > 0,
+        (id): id is string =>
+          typeof id === "string" && id.length > 0 && id.length <= MAX_IDENTIFIER_LENGTH,
       )
     : [];
 
@@ -77,6 +98,17 @@ export async function POST(request: Request) {
     );
   }
 
+  const expectedReceiverPartyId = pickTrafficReceiverPartyId();
+  if (receiverPartyId !== expectedReceiverPartyId) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `receiverPartyId must match the configured traffic-purchase receiver (${expectedReceiverPartyId}).`,
+      },
+      { status: 400 },
+    );
+  }
+
   const memberId = normalizeMemberId(memberIdRaw);
 
   try {
@@ -85,8 +117,12 @@ export async function POST(request: Request) {
       synchronizerIdOverride &&
       synchronizerIdOverride !== inputs.synchronizerId
     ) {
-      throw new Error(
-        `Public registry synchronizer is ${inputs.synchronizerId}, not ${synchronizerIdOverride}.`,
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Public registry synchronizer is ${inputs.synchronizerId}, not ${synchronizerIdOverride}.`,
+        },
+        { status: 400 },
       );
     }
     const synchronizerId = inputs.synchronizerId;

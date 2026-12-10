@@ -39,9 +39,11 @@ import { AnimatedCc } from "@/components/buy/AnimatedCc";
 import { QuoteCountdown } from "@/components/buy/QuoteCountdown";
 import { SavedValidatorList } from "@/components/buy/SavedValidatorList";
 import { WalletDialog } from "@/components/buy/WalletDialog";
-import { lighthouseTransactionUrl } from "@/lib/lighthouse";
+import { lighthousePartyUrl, lighthouseTransactionUrl } from "@/lib/lighthouse";
+import { readBrowserPendingSubmission } from "@/lib/purchase/pending-submission";
 import { isLedgerUpdateId } from "@/lib/purchase/ledger-update-id";
 import { readBrowserBuyDraft, writeBrowserBuyDraft, type BuyDraft } from "@/lib/purchase/buy-draft";
+import { walletSwitchLeavesReceipt } from "@/lib/purchase/wallet-switch";
 import { uiErrorName } from "@/lib/ui-error-name";
 import { useDappContext } from "@/components/DappProvider";
 import {
@@ -54,6 +56,7 @@ import {
   type SavedValidator,
 } from "@/lib/validator/address-book";
 import { normalizeMemberId } from "@/lib/validator/normalize-member-id";
+import { safeApprovalUrl } from "@/lib/local-preview";
 
 type Step = "target" | "quote" | "review" | "processing" | "rejected" | "complete";
 type AmountMode = "bytes" | "usd" | "cc";
@@ -156,6 +159,26 @@ function formatBytes(value: number) {
   return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.round(value))} bytes`;
 }
 
+function AnimatedBytes({
+  value,
+  confirmed,
+  reveal,
+}: {
+  value: number;
+  confirmed: boolean;
+  reveal: number;
+}) {
+  return (
+    <span
+      key={reveal}
+      className={confirmed ? "cc-reveal inline-block" : "cc-pending inline-block"}
+      aria-busy={confirmed ? undefined : true}
+    >
+      {formatBytes(value)}
+    </span>
+  );
+}
+
 function formatTrafficMb(bytes: number) {
   return `${(bytes / 1_000_000).toLocaleString("en-US", { maximumFractionDigits: 3 })} MB`;
 }
@@ -170,7 +193,8 @@ function shortParty(account: string) {
 
 export function BuyWizard() {
   const { primaryAccount: walletPrimaryAccount } = useDappContext();
-  const windowRef = useSmoothSize<HTMLDivElement>();
+  const { ref: windowRef } = useSmoothSize<HTMLDivElement>();
+  const [restoredPending] = useState(() => readBrowserPendingSubmission());
   const [restored] = useState<BuyDraft | null>(() => readBrowserBuyDraft());
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -185,19 +209,26 @@ export function BuyWizard() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
   const [proxy, setProxy] = useState(false);
-  const [step, setStep] = useState<Step>(restored?.step ?? "target");
+  const [step, setStep] = useState<Step>(
+    restoredPending ? "processing" : (restored?.step ?? "target"),
+  );
+  const stepRef = useRef(step);
+  useEffect(() => {
+    stepRef.current = step;
+  }, [step]);
   const [furthestRailIndex, setFurthestRailIndex] = useState(() =>
-    RAIL.indexOf(railStepFor(restored?.step ?? "target")),
+    RAIL.indexOf(railStepFor(restoredPending ? "processing" : (restored?.step ?? "target"))),
   );
   const [mode, setMode] = useState<AmountMode>(restored?.mode ?? "bytes");
   const [rawAmount, setRawAmount] = useState(restored?.rawAmount ?? "");
   const [requestedBytes, setRequestedBytes] = useState<number | null>(restored?.requestedBytes ?? null);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
-  const [clockTick, setClockTick] = useState(0);
+  const [nowLocalMs, setNowLocalMs] = useState(() => Date.now());
   const [quoteRefreshError, setQuoteRefreshError] = useState<string | null>(null);
   const [roundBlocked, setRoundBlocked] = useState(false);
   const [reviewChecked, setReviewChecked] = useState(false);
   const [walletOpen, setWalletOpen] = useState(false);
+  const closeWallet = useCallback(() => setWalletOpen(false), []);
   const [agreed, setAgreed] = useState(false);
   const [jurisdictionConfirmed, setJurisdictionConfirmed] = useState(false);
   const [checkingPrice, setCheckingPrice] = useState(false);
@@ -238,7 +269,7 @@ export function BuyWizard() {
   }, [walletPrimaryAccount?.partyId]);
 
   useEffect(() => {
-    const id = window.setInterval(() => setClockTick((value) => value + 1), 1000);
+    const id = window.setInterval(() => setNowLocalMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -308,13 +339,13 @@ export function BuyWizard() {
   const payCc = amountQuote?.cc ?? 0;
   const payUsd = amountQuote?.usd ?? 0;
   const [creditedTraffic, setCreditedTraffic] = useState<{
-    shown: number;
+    allowance: number;
+    available: number;
     confirmed: boolean;
     reveal: number;
   } | null>(null);
   const trafficBaselineRef = useRef<{
     memberId: string;
-    available: number;
     limit: number;
     bought: number;
   } | null>(null);
@@ -335,12 +366,12 @@ export function BuyWizard() {
     ) {
       trafficBaselineRef.current = {
         memberId: selectedMemberId,
-        available: current?.availableBytes ?? 0,
         limit: current?.totalLimit ?? 0,
         bought: amountQuote.bytes,
       };
       setCreditedTraffic({
-        shown: current?.availableBytes ?? 0,
+        allowance: current?.totalLimit ?? 0,
+        available: current?.availableBytes ?? 0,
         confirmed: false,
         reveal: 0,
       });
@@ -355,7 +386,8 @@ export function BuyWizard() {
         rows.map((row) => (row.memberId === member.memberId ? member : row)),
       );
       setCreditedTraffic((previous) => ({
-        shown: member.availableBytes,
+        allowance: member.totalLimit,
+        available: member.availableBytes,
         confirmed,
         reveal: confirmed ? (previous?.reveal ?? 0) + 1 : 0,
       }));
@@ -378,9 +410,7 @@ export function BuyWizard() {
               body.members.find((row) => row.memberId === baseline.memberId) ??
               body.members[0];
             if (member) {
-              const confirmed =
-                member.availableBytes >= baseline.available + baseline.bought ||
-                member.totalLimit >= baseline.limit + baseline.bought;
+              const confirmed = member.totalLimit >= baseline.limit + baseline.bought;
               if (confirmed || Date.now() >= deadline) {
                 apply(member, true);
                 return;
@@ -405,7 +435,7 @@ export function BuyWizard() {
     // The baseline is the lookup already on screen. Later reads must not reset it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [amountQuote?.bytes, domainId, selectedMemberId, step]);
-  const nowMs = useMemo(() => Date.now() + serverOffsetMs, [clockTick, serverOffsetMs]);
+  const nowMs = nowLocalMs + serverOffsetMs;
   const clock = quote ? quoteClock(quote.validUntil, nowMs) : null;
   const roundContractId = quote?.round?.contractId ?? null;
   const submissionOpen = Boolean(
@@ -430,9 +460,11 @@ export function BuyWizard() {
   const quoteRef = useRef(quote);
   const requestedBytesRef = useRef(requestedBytes);
   const modeRef = useRef(mode);
-  quoteRef.current = quote;
-  requestedBytesRef.current = requestedBytes;
-  modeRef.current = mode;
+  useEffect(() => {
+    quoteRef.current = quote;
+    requestedBytesRef.current = requestedBytes;
+    modeRef.current = mode;
+  }, [mode, quote, requestedBytes]);
 
   const commitQuote = useCallback((body: QuoteResponse) => {
     const previous = quoteRef.current;
@@ -471,14 +503,38 @@ export function BuyWizard() {
           contractId !== (previous?.round?.contractId ?? null)))
     ) {
       setRoundBlocked(false);
-      purchase.clearOutcome();
+      // A finished receipt keeps its transaction link. A new round only
+      // clears a purchase that has not been confirmed yet.
+      if (stepRef.current !== "complete") purchase.clearOutcome();
     }
     setQuote(body);
     setQuoteRefreshError(null);
     return { ccChanged, submittable };
   }, [purchase]);
   const commitQuoteRef = useRef(commitQuote);
-  commitQuoteRef.current = commitQuote;
+  useEffect(() => {
+    commitQuoteRef.current = commitQuote;
+  }, [commitQuote]);
+  const receiptPartyRef = useRef<string | null>(null);
+  const connectedPartyId = walletPrimaryAccount?.partyId ?? "";
+  const clearPurchaseOutcome = purchase.clearOutcome;
+
+  useEffect(() => {
+    if (step !== "complete") {
+      receiptPartyRef.current = null;
+      return;
+    }
+    if (!connectedPartyId) return;
+    if (walletSwitchLeavesReceipt(receiptPartyRef.current, connectedPartyId)) {
+      receiptPartyRef.current = null;
+      clearPurchaseOutcome();
+      setAgreed(false);
+      setJurisdictionConfirmed(false);
+      setStep("review");
+      return;
+    }
+    receiptPartyRef.current = connectedPartyId;
+  }, [clearPurchaseOutcome, connectedPartyId, step]);
 
   const handleRetryQuote = async () => {
     setQuoteError(null);
@@ -871,7 +927,7 @@ export function BuyWizard() {
           id="purchase-step-panel"
           role="tabpanel"
           aria-labelledby={`purchase-tab-${railStep}`}
-          className={`rounded-xl border border-white/70 bg-surface panel-shadow ${step === "target" ? "p-5" : "p-6"}`}
+          className={`rounded-xl border border-white/70 bg-surface panel-shadow ${step === "target" ? "p-5" : "p-6"} ${walletOpen ? "[&_.text-danger]:invisible" : ""}`}
         >
           {step !== "target" && !quote && !quoteError ? (
             <p className="text-sm text-ink-muted">Reading the network quote…</p>
@@ -977,8 +1033,8 @@ export function BuyWizard() {
                               <p className="font-bold">{formatBytes(member.totalLimit)}</p>
                             </div>
                             <div>
-                              <p className="text-sm text-ink-muted">Purchased</p>
-                              <p className="font-bold">{formatBytes(member.totalPurchased)}</p>
+                              <p className="text-sm text-ink-muted">Available</p>
+                              <p className="font-bold">{formatBytes(member.availableBytes)}</p>
                             </div>
                           </div>
                           {member.availableBytes === 0 ? (
@@ -1202,7 +1258,7 @@ export function BuyWizard() {
 
           {step === "review" && quote && amountQuote && selected ? (
             <form
-              className="grid gap-6"
+              className="grid min-w-0 gap-6 wrap-anywhere [&>*]:min-w-0"
               onSubmit={(event) => {
                 event.preventDefault();
                 if (
@@ -1288,9 +1344,22 @@ export function BuyWizard() {
               <p className="text-sm text-ink">CC spent on traffic does not come back. The traffic stays with that validator.</p>
               <PathMenu value={purchase.pathMode} onChange={purchase.setPathMode} />
               {purchase.pathStatus && purchase.pathStatus.path !== "token-standard" ? (
-                <p className="text-sm text-ink-muted">
-                  {purchase.pathLabel}. {purchase.pathStatus.detail}
-                </p>
+                partyId ? (
+                  <p className="text-sm text-ink-muted">
+                    {purchase.pathLabel}. {purchase.pathStatus.detail}
+                  </p>
+                ) : (
+                  <div className="grid gap-2">
+                    <p className="text-sm text-ink-muted">Connect a wallet to use token transfer.</p>
+                    <button
+                      className={`${secondaryButton} w-fit`}
+                      type="button"
+                      onClick={() => setWalletOpen(true)}
+                    >
+                      Connect wallet
+                    </button>
+                  </div>
+                )
               ) : null}
               {networkDisconnected ? (
                 <p className="text-sm text-danger">
@@ -1350,7 +1419,7 @@ export function BuyWizard() {
                   </button>
                 </div>
               ) : null}
-              {purchase.pathStatus?.transferFactoryProbeError ? (
+              {partyId && purchase.pathStatus?.transferFactoryProbeError ? (
                 <div className="grid gap-2">
                   <p className="text-sm text-danger">{uiErrorName(purchase.pathStatus.transferFactoryProbeError)}</p>
                   <button
@@ -1423,10 +1492,29 @@ export function BuyWizard() {
               <p className="text-lg font-bold tracking-tight" aria-live="polite">
                 {purchase.phase ?? "Waiting for wallet"}
               </p>
-              {purchase.approvalUrl ? (
-                <a className={primaryButton} href={purchase.approvalUrl} target="_blank" rel="noreferrer">
+              {safeApprovalUrl(purchase.approvalUrl) ? (
+                <a className={primaryButton} href={safeApprovalUrl(purchase.approvalUrl)!} target="_blank" rel="noreferrer">
                   Open wallet
                 </a>
+              ) : null}
+              {purchase.outcomeUnknown && purchase.pendingSubmission ? (
+                <dl className="grid gap-3 rounded-md bg-surface-sunken p-4">
+                  <ReviewRow
+                    label="Wallet"
+                    value={purchase.pendingSubmission.partyId}
+                    href={
+                      quote
+                        ? lighthousePartyUrl(purchase.pendingSubmission.partyId, quote.scanBaseUrl)
+                        : undefined
+                    }
+                    mono
+                  />
+                  <ReviewRow label="Validator" value={purchase.pendingSubmission.memberId} mono />
+                  <ReviewRow
+                    label="Traffic"
+                    value={formatBytes(purchase.pendingSubmission.requestedBytes)}
+                  />
+                </dl>
               ) : null}
               {purchase.outcomeUnknown ? (
                 <div className="grid gap-3">
@@ -1441,15 +1529,9 @@ export function BuyWizard() {
                   <button
                     className={secondaryButton}
                     type="button"
-                    onClick={() => {
-                      purchase.clearOutcome();
-                      setAgreed(false);
-                      setJurisdictionConfirmed(false);
-                      setFurthestRailIndex(0);
-                      setStep("target");
-                    }}
+                    onClick={() => setWalletOpen(true)}
                   >
-                    Start over
+                    Open wallet settings
                   </button>
                 </div>
               ) : null}
@@ -1502,24 +1584,34 @@ export function BuyWizard() {
                 <ReviewRow label="Traffic" value={formatBytes(amountQuote.bytes)} />
                 <ReviewRow label="CC removed" value={formatCc(payCc)} />
                 <ReviewRow
-                  label="Traffic balance"
+                  label="Available"
                   value={
-                    <span
-                      key={creditedTraffic?.reveal ?? 0}
-                      className={
-                        creditedTraffic?.confirmed
-                          ? "cc-reveal inline-block"
-                          : "cc-pending inline-block"
-                      }
-                      aria-busy={creditedTraffic?.confirmed ? undefined : true}
-                    >
-                      {formatBytes(creditedTraffic?.shown ?? selected.availableBytes)}
-                    </span>
+                    <AnimatedBytes
+                      value={creditedTraffic?.available ?? selected.availableBytes}
+                      confirmed={creditedTraffic?.confirmed ?? false}
+                      reveal={creditedTraffic?.reveal ?? 0}
+                    />
                   }
                 />
                 <ReviewRow
-                  label={purchase.updateId ? "Update ID" : "Reference"}
-                  value={purchase.updateId ?? purchase.commandId ?? ""}
+                  label="Allowance"
+                  value={
+                    <AnimatedBytes
+                      value={creditedTraffic?.allowance ?? selected.totalLimit}
+                      confirmed={creditedTraffic?.confirmed ?? false}
+                      reveal={creditedTraffic?.reveal ?? 0}
+                    />
+                  }
+                />
+                <ReviewRow
+                  label="Update ID"
+                  value={
+                    purchase.updateId && isLedgerUpdateId(purchase.updateId) ? (
+                      purchase.updateId
+                    ) : (
+                      <span className="cc-pending inline-block">Finding the transaction…</span>
+                    )
+                  }
                   href={
                     purchase.updateId &&
                     quote &&
@@ -1558,7 +1650,7 @@ export function BuyWizard() {
       <div className="mx-auto w-full max-w-2xl">
         <SiteFooter contained />
       </div>
-      <WalletDialog open={walletOpen} onClose={() => setWalletOpen(false)} />
+      <WalletDialog open={walletOpen} onClose={closeWallet} />
     </>
   );
 }

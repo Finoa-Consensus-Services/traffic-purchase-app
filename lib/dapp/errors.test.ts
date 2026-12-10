@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { errorCodes, providerErrors, rpcErrors } from "@canton-network/core-rpc-errors";
 import {
+  isLedgerReadTimeout,
   isUnsupportedWalletOperation,
   messageForProviderError,
   messageForTxFailure,
@@ -58,6 +59,18 @@ test("messageForTxFailure returns trimmed reason or default copy", () => {
   assert.equal(messageForTxFailure(), "The transaction failed in your wallet.");
 });
 
+test("a ledgerApi timeout is not a stuck wallet session", () => {
+  assert.equal(
+    isLedgerReadTimeout(
+      Object.assign(new Error('Operation "ledgerApi" timed out after 30000ms'), {
+        details: { operation: "ledgerApi", timeoutMs: 30000 },
+      }),
+    ),
+    true,
+  );
+  assert.equal(isLedgerReadTimeout(new Error("Console Wallet did not answer.")), false);
+});
+
 test("isUnsupportedWalletOperation detects unsupportedMethod code and message keywords", () => {
   const err = providerErrors.unsupportedMethod("prepareExecute not available");
   assert.equal(isUnsupportedWalletOperation(err), true);
@@ -90,6 +103,23 @@ test("provider diagnostics identify the wallet phase and redact ledger identifie
   assert.equal(diagnostic.phase, "submission");
   assert.match(diagnostic.summary, /^Loop submission failed \(TRANSPORT_ERROR\):/);
   assert.doesNotMatch(diagnostic.summary, /alice::|00abcdef/);
+});
+
+test("provider diagnostics name each supported wallet", () => {
+  for (const [walletId, name] of [
+    ["console", "Console"],
+    ["send", "Send"],
+    ["nightly", "Nightly"],
+    ["bron", "Bron"],
+    ["vala", "Vala"],
+  ] as const) {
+    const diagnostic = providerFailureDiagnostic(
+      walletId,
+      "network readiness",
+      new Error("ledger request failed"),
+    );
+    assert.match(diagnostic.summary, new RegExp(`^${name} network readiness failed:`));
+  }
 });
 
 test("provider diagnostics remove URL credentials and encoded payloads", () => {

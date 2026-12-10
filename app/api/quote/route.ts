@@ -19,6 +19,12 @@ export async function GET(request: Request) {
     const receiver = probeTrafficPurchaseReceiver();
     const senderPartyId =
       new URL(request.url).searchParams.get("senderPartyId")?.trim() || null;
+    if (senderPartyId && senderPartyId.length > 512) {
+      return NextResponse.json(
+        { ok: false, error: "senderPartyId must be 512 characters or fewer.", proxy: isScanProxy() },
+        { status: 400 },
+      );
+    }
     if (senderPartyId) {
       const receiverPartyId = pickTrafficReceiverPartyId();
       const inputs = await loadPublicPurchaseInputs();

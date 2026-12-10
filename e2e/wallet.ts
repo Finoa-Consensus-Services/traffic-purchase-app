@@ -1,6 +1,6 @@
 import type { BrowserContext } from "@playwright/test";
 
-export type WalletDecision =
+type WalletDecision =
   | "approve"
   | "hang"
   | "reject"

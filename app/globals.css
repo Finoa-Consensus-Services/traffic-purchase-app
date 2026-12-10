@@ -103,11 +103,11 @@ dialog.vt-dialog::backdrop {
 @keyframes vt-dialog-rise {
   from {
     opacity: 0;
-    translate: -50% calc(-50% + 8px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
-    translate: -50% -50%;
+    transform: translateY(0);
   }
 }
 

@@ -25,6 +25,7 @@ import {
   formatInsufficientAmuletBalance,
   selectInputAmuletCids,
 } from "@/lib/purchase/amulet-ledger";
+import { subscribeWalletSignatureApproval } from "@/lib/dapp/signature-approval";
 import {
   submitPrepareExecute,
   type SubmitProvider,
@@ -32,8 +33,18 @@ import {
 import {
   purchaseConfirmationFromPrepare,
   PURCHASE_CONFIRMATION_FALLBACK_DELAY_MS,
+  recoverLedgerUpdateId,
   waitForPurchaseConfirmation,
 } from "@/lib/purchase/wait-for-purchase-confirmation";
+import { canReadLedgerAccount } from "@/lib/dapp/account-readiness";
+import {
+  clearBrowserPendingSubmission,
+  executeBeforeFromPrepare,
+  pendingSubmissionExpired,
+  readBrowserPendingSubmission,
+  writeBrowserPendingSubmission,
+  type PendingSubmission,
+} from "@/lib/purchase/pending-submission";
 import { useDappContext } from "@/components/DappProvider";
 import { useAmuletBalance } from "@/hooks/useAmuletBalance";
 import { legacyBuyMemberTrafficInputMinCc } from "@/lib/purchase/legacy-input-buffer";
@@ -104,14 +115,21 @@ export function useTrafficPurchase({
   const [pathStatus, setPathStatus] = useState<PathStatusResponse | null>(null);
   const [pathError, setPathError] = useState<string | null>(null);
   const [pathMode, setPathMode] = useState<PathMode>("token-standard");
+  const restoredPending = useState(() => readBrowserPendingSubmission())[0];
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [phase, setPhase] = useState<string | null>(null);
+  const [phase, setPhase] = useState<string | null>(
+    restoredPending ? "Checking your earlier purchase…" : null,
+  );
   const [updateId, setUpdateId] = useState<string | null>(null);
-  const [commandId, setCommandId] = useState<string | null>(null);
+  const receiptLookupRef = useRef(0);
+  const [commandId, setCommandId] = useState<string | null>(restoredPending?.commandId ?? null);
   const [approvalUrl, setApprovalUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [preparing, setPreparing] = useState(false);
-  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
+  const [outcomeUnknown, setOutcomeUnknown] = useState(restoredPending !== null);
+  const [pendingSubmission, setPendingSubmission] = useState<PendingSubmission | null>(
+    restoredPending,
+  );
   const [contextRefresh, setContextRefresh] = useState(0);
   const [pathRefresh, setPathRefresh] = useState(0);
   const reconciliationRef = useRef<{
@@ -244,8 +262,7 @@ export function useTrafficPurchase({
   const canPurchase =
     connection?.isConnected === true &&
     connection.isNetworkConnected !== false &&
-    primaryAccount?.status === "allocated" &&
-    Boolean(primaryAccount.partyId) &&
+    canReadLedgerAccount(primaryAccount) &&
     Boolean(memberId) &&
     Boolean(context) &&
     Boolean(rates) &&
@@ -255,9 +272,42 @@ export function useTrafficPurchase({
     !balanceLoading &&
     totalCc !== null &&
     Boolean(domainId) &&
-    (resolvedPath !== "token-standard" || Boolean(pathStatus?.receiverPartyId));
+    (resolvedPath !== "token-standard" || Boolean(pathStatus?.receiverPartyId)) &&
+    pendingSubmission === null &&
+    !outcomeUnknown;
+
+  const releasePending = useCallback((next: PendingSubmission | null) => {
+    if (next) writeBrowserPendingSubmission(next);
+    else clearBrowserPendingSubmission();
+    setPendingSubmission(next);
+    reconciliationRef.current = next
+      ? {
+          partyId: next.partyId,
+          userId: next.userId,
+          commandId: next.commandId,
+          beginExclusive: next.beginExclusive,
+          pathLabel: next.pathLabel,
+        }
+      : null;
+  }, []);
+
+  const finishPending = useCallback(
+    (foundUpdateId: string, pending: PendingSubmission) => {
+      releasePending(null);
+      setOutcomeUnknown(false);
+      setSubmitError(null);
+      setUpdateId(foundUpdateId);
+      setCommandId(pending.commandId);
+      setPhase(`Submitted${pending.pathLabel}.`);
+      void refreshBalance();
+      onPurchased?.();
+    },
+    [onPurchased, refreshBalance, releasePending],
+  );
 
   const clearOutcome = useCallback(() => {
+    if (readBrowserPendingSubmission()) return;
+    receiptLookupRef.current += 1;
     setPhase(null);
     setUpdateId(null);
     setCommandId(null);
@@ -269,8 +319,15 @@ export function useTrafficPurchase({
   }, [clearApprovalUrl]);
 
   const recheckOutcome = useCallback(async () => {
-    const pending = reconciliationRef.current;
+    const pending = readBrowserPendingSubmission();
     if (!pending) return;
+    if (pendingSubmissionExpired(pending)) {
+      releasePending(null);
+      setOutcomeUnknown(false);
+      setPhase(null);
+      setSubmitError("The earlier purchase window expired. Review the amount before trying again.");
+      return;
+    }
     setBusy(true);
     setPhase("Checking the submitted transaction…");
     try {
@@ -284,17 +341,11 @@ export function useTrafficPurchase({
         setPhase("Submission status is still unknown. Check your wallet before retrying.");
         return;
       }
-      setUpdateId(found);
-      setCommandId(pending.commandId);
-      setOutcomeUnknown(false);
-      reconciliationRef.current = null;
-      setPhase(`Submitted${pending.pathLabel}.`);
-      await refreshBalance();
-      onPurchased?.();
+      finishPending(found, pending);
     } finally {
       setBusy(false);
     }
-  }, [ledgerApi, onPurchased, refreshBalance]);
+  }, [finishPending, ledgerApi, releasePending]);
 
   const onPurchase = useCallback(async () => {
     if (!canPurchase || !context || !memberId || !priced || !primaryAccount || !rates) {
@@ -442,10 +493,12 @@ export function useTrafficPurchase({
       matchesQuoteRound(purchaseContext.openMiningRound.contractId);
       setBusy(true);
       setPhase("Waiting for wallet approval…");
-      const primaryParams =
+      const builtParams =
         resolvedPath === "legacy"
           ? await buildParams("legacy", purchaseContext)
           : await buildParams(resolvedPath, purchaseContext, tokenStandard);
+      const commandIdForSubmit = builtParams.commandId ?? crypto.randomUUID();
+      const primaryParams = { ...builtParams, commandId: commandIdForSubmit };
 
       const session = purchaseSession();
       const confirmationRequest =
@@ -455,6 +508,23 @@ export function useTrafficPurchase({
               new Date(Date.now() - 2_000).toISOString(),
             )
           : null;
+      const pendingPathLabel =
+        resolvedPath === "token-standard" ? " (Token Standard)" : " (legacy)";
+      const pendingRecord: PendingSubmission = {
+        commandId: commandIdForSubmit,
+        partyId: primaryAccount.partyId,
+        ...(status?.session?.userId ? { userId: status.session.userId } : {}),
+        beginExclusive: ledgerOffsetBeforeSubmit,
+        path: resolvedPath,
+        pathLabel: pendingPathLabel,
+        memberId,
+        requestedBytes: priced.bytes,
+        ccAmount: chargedCc ?? priced.cc,
+        confirmation: confirmationRequest,
+        executeBefore: executeBeforeFromPrepare(primaryParams),
+        createdAt: new Date().toISOString(),
+      };
+      releasePending(pendingRecord);
       const submitOptions = {
         timeoutMs: 60_000,
         onApprovalUrl: (url: string) => setApprovalUrl(url),
@@ -469,7 +539,12 @@ export function useTrafficPurchase({
         prepareExecuteAndWait: session?.prepareExecuteAndWait,
         provider: (session?.provider as SubmitProvider | undefined) ?? null,
       };
-      const outcome = await submitPrepareExecute(primaryParams, status, submitOptions);
+      const stopSignatureWatch = subscribeWalletSignatureApproval(() => {
+        setPhase("Waiting for the submitted transaction…");
+      });
+      const outcome = await submitPrepareExecute(primaryParams, status, submitOptions).finally(
+        stopSignatureWatch,
+      );
 
       const pathLabel =
         "usedPath" in outcome && outcome.usedPath === "legacy-fallback"
@@ -479,6 +554,9 @@ export function useTrafficPurchase({
             : " (legacy)";
       let succeeded = outcome.ok;
       let reportedUpdateId = outcome.ok ? (outcome.updateId ?? null) : null;
+      if (!outcome.ok && outcome.safeToRetry) {
+        releasePending(null);
+      }
       if (!outcome.ok && !outcome.safeToRetry) {
         setPhase("Reading the ledger update…");
         const found = await resolveSubmittedUpdateId(ledgerApi, {
@@ -490,9 +568,17 @@ export function useTrafficPurchase({
         if (found && isLedgerUpdateId(found)) {
           succeeded = true;
           reportedUpdateId = found;
+          releasePending(null);
         } else {
+          const recorded = {
+            ...pendingRecord,
+            commandId: outcome.commandId,
+            pathLabel,
+          };
           setCommandId(outcome.commandId);
           setOutcomeUnknown(true);
+          setPendingSubmission(recorded);
+          writeBrowserPendingSubmission(recorded);
           reconciliationRef.current = {
             partyId: primaryAccount.partyId,
             userId: status?.session?.userId,
@@ -524,9 +610,27 @@ export function useTrafficPurchase({
           reportedUpdateId,
         });
       }
-      setUpdateId(ledgerUpdateId);
+      releasePending(null);
+      const ledgerId =
+        ledgerUpdateId && isLedgerUpdateId(ledgerUpdateId) ? ledgerUpdateId : null;
+      setUpdateId(ledgerId);
       setCommandId(outcome.commandId);
       setPhase(`Submitted${pathLabel}.`);
+      if (!ledgerId) {
+        const generation = receiptLookupRef.current + 1;
+        receiptLookupRef.current = generation;
+        void recoverLedgerUpdateId({
+          ledgerApi,
+          partyId: primaryAccount.partyId,
+          userId: status?.session?.userId,
+          commandId: outcome.commandId,
+          beginExclusive: ledgerOffsetBeforeSubmit,
+          confirmation: confirmationRequest,
+        }).then((found) => {
+          if (receiptLookupRef.current !== generation || !found) return;
+          setUpdateId(found);
+        });
+      }
       await refreshBalance();
       onPurchased?.();
     } catch (error) {
@@ -549,14 +653,14 @@ export function useTrafficPurchase({
     onQuoteStale,
     roundContractId,
     onPurchased,
-    pathMode,
-    pathStatus?.receiverPartyId,
+    pathStatus,
     previewCc,
     purchaseSession,
     priced,
     primaryAccount,
     rates,
     refreshBalance,
+    releasePending,
     resolvedPath,
     status,
     totalCc,
@@ -593,6 +697,7 @@ export function useTrafficPurchase({
     commandId,
     approvalUrl: approvalUrl ?? walletApprovalUrl,
     outcomeUnknown,
+    pendingSubmission,
     recheckOutcome,
     clearOutcome,
     totalCc,

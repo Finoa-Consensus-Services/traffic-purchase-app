@@ -5,9 +5,6 @@ import {
   type WalletPreset,
 } from "@/lib/dapp/remote-presets";
 
-export type { WalletPreset } from "@/lib/dapp/remote-presets";
-export { DEVNET_REMOTE_PRESETS } from "@/lib/dapp/remote-presets";
-
 function parsePresets(raw: string | undefined): WalletPreset[] {
   if (!raw?.trim()) {
     return [];
@@ -33,16 +30,16 @@ function parsePresets(raw: string | undefined): WalletPreset[] {
   }
 }
 
-export function walletPresetsFromEnv(): WalletPreset[] {
+function walletPresetsFromEnv(): WalletPreset[] {
   return parsePresets(process.env.NEXT_PUBLIC_WALLET_PRESETS);
 }
 
-export function gatewayUrlFromEnv(): string | undefined {
+function gatewayUrlFromEnv(): string | undefined {
   const url = process.env.NEXT_PUBLIC_WALLET_GATEWAY_URL?.trim();
   return url || undefined;
 }
 
-export function walletConnectProjectIdFromEnv(): string | undefined {
+function walletConnectProjectIdFromEnv(): string | undefined {
   const id = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID?.trim();
   return id || undefined;
 }

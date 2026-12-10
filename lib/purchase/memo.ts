@@ -35,3 +35,27 @@ export function buildTrafficPurchaseMemo(input: TrafficPurchaseMemoInput): strin
     .join("&");
   return `splice/memo:${query}`;
 }
+
+/** Verify that a memo has the required traffic-purchase fields and integer migration id. */
+export function isTrafficPurchaseMemo(memo: string): boolean {
+  if (!memo.startsWith("splice/memo:")) return false;
+  const query = memo.slice("splice/memo:".length);
+  if (!query) return false;
+  const params = new Map<string, string>();
+  for (const part of query.split("&")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) return false;
+    const key = part.slice(0, eq);
+    const value = part.slice(eq + 1);
+    if (!value) return false;
+    params.set(key, value);
+  }
+  const memberId = params.get("member-id") ?? "";
+  const synchronizerId = params.get("synchronizer-id") ?? "";
+  const migrationId = params.get("migration-id") ?? "";
+  return (
+    memberId.length > 0 &&
+    synchronizerId.length > 0 &&
+    /^\d+$/.test(migrationId)
+  );
+}

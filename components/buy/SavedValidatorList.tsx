@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSmoothSize } from "@/components/buy/useSmoothSize";
 import type { SavedValidator } from "@/lib/validator/address-book";
 
 const secondaryButton =
@@ -29,6 +30,7 @@ export function SavedValidatorList({
   onRemove: (memberId: string) => string | null;
   className?: string;
 }) {
+  const { ref: cardRef } = useSmoothSize<HTMLDivElement>();
   const [query, setQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editLabel, setEditLabel] = useState("");
@@ -62,7 +64,10 @@ export function SavedValidatorList({
 
   return (
     <aside className={className} aria-labelledby="saved-validators-label">
-      <div className="flex max-h-[calc(100dvh-8rem)] flex-col gap-3 overflow-hidden rounded-xl border border-white/70 bg-surface p-4 panel-shadow">
+      <div
+        ref={cardRef}
+        className="flex max-h-[calc(100dvh-8rem)] flex-col gap-3 overflow-hidden rounded-xl border border-white/70 bg-surface p-4 panel-shadow"
+      >
         <h2 id="saved-validators-label" className="shrink-0 text-base font-bold tracking-tight text-primary">
           Saved validators
         </h2>

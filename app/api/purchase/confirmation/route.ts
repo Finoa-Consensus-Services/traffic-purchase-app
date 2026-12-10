@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { isTrafficPurchaseMemo } from "@/lib/purchase/memo";
+import { pickTrafficReceiverPartyId } from "@/lib/purchase/traffic-receiver";
 import {
   findLoopDataPurchaseUpdateId,
   type LoopDataPurchase,
@@ -47,7 +49,7 @@ export async function POST(request: Request) {
     !amount ||
     !/^\d+(?:\.\d+)?$/.test(amount) ||
     !memo ||
-    !memo.startsWith("splice/memo:") ||
+    !isTrafficPurchaseMemo(memo) ||
     !submittedAfter ||
     !Number.isFinite(submittedAt) ||
     submittedAt < now - 15 * 60_000 ||
@@ -59,6 +61,17 @@ export async function POST(request: Request) {
   ) {
     return NextResponse.json(
       { ok: false, error: "A complete Token Standard transfer is required." },
+      { status: 400 },
+    );
+  }
+
+  const expectedReceiverPartyId = pickTrafficReceiverPartyId();
+  if (receiverPartyId !== expectedReceiverPartyId) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `receiverPartyId must match the configured traffic-purchase receiver (${expectedReceiverPartyId}).`,
+      },
       { status: 400 },
     );
   }

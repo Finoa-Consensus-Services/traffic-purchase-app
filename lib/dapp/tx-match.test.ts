@@ -53,14 +53,17 @@ test("the listener is attached before the wallet reports the transaction", async
   assert.equal(listeners.size, 0);
 });
 
-test("a blocked popup returns the wallet url", () => {
+test("a blocked popup returns the wallet url and ignores unsafe or blank urls", () => {
   assert.equal(blockedApprovalUrl(false, " https://wallet.example/approve "), "https://wallet.example/approve");
   assert.equal(blockedApprovalUrl(true, "https://wallet.example/approve"), undefined);
   assert.equal(blockedApprovalUrl(false, " "), undefined);
+  assert.equal(blockedApprovalUrl(false, "about:blank"), undefined);
+  assert.equal(blockedApprovalUrl(false, "javascript:alert(1)"), undefined);
 
   const seen: string[] = [];
   const open = trackPopupOpen(() => null, (url) => seen.push(url));
-  const popup = open("", "wallet-popup");
+  const popup = open("about:blank", "wallet-popup");
+  popup!.location.href = "javascript:alert(1)";
   popup!.location.href = "https://wallet.example/approve?id=1";
   assert.deepEqual(seen, ["https://wallet.example/approve?id=1"]);
 });

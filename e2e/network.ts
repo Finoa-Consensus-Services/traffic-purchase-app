@@ -2,7 +2,7 @@ import type { Page, Route } from "@playwright/test";
 
 export const DOMAIN_ID = "global-domain::1220abcd";
 export const SECOND_DOMAIN_ID = "global-domain::1220efgh";
-export const PARTY_ID = "alice::1220abcd1234ef";
+const PARTY_ID = "alice::1220abcd1234ef";
 export const MEMBER_ID = "PAR::validator-north-01";
 export const SECOND_MEMBER_ID = "PAR::validator-south-02";
 export const UPDATE_ID =
@@ -22,7 +22,7 @@ const disclosed = {
   synchronizerId: DOMAIN_ID,
 };
 
-export const quoteBody = {
+const quoteBody = {
   ok: true,
   proxy: false,
   scanBaseUrl: "https://scan.example/api/scan",
@@ -35,7 +35,7 @@ export const quoteBody = {
   defaultDomainId: DOMAIN_ID,
 };
 
-export const purchaseContextBody = {
+const purchaseContextBody = {
   ok: true,
   context: {
     scanBaseUrl: "https://scan.example/api/scan",
@@ -53,7 +53,7 @@ export const purchaseContextBody = {
   },
 };
 
-export const legacyPathBody = {
+const legacyPathBody = {
   ok: true,
   path: "legacy",
   detail: "Token Standard receiver is not configured.",
@@ -64,7 +64,7 @@ export const legacyPathBody = {
   tokenStandardAvailable: false,
 };
 
-export const RECEIVER_PARTY_ID = "splice_traffic-manager::1220abcd";
+const RECEIVER_PARTY_ID = "splice_traffic-manager::1220abcd";
 
 export const tokenStandardPathBody = {
   ok: true,
@@ -77,7 +77,7 @@ export const tokenStandardPathBody = {
   tokenStandardAvailable: true,
 };
 
-export function quoteTiming(
+function quoteTiming(
   now = Date.now(),
   validForMs = 30 * 60 * 1000,
   contractId = "cid-round",
@@ -133,6 +133,9 @@ export type PurchaseApiOptions = {
   lookupError?: { status: number; error: string };
   purchaseContextError?: { status: number; error: string };
   pathStatusError?: { status: number; error: string };
+  pathStatusBody?:
+    | Record<string, unknown>
+    | ((probeSender: string | null) => Record<string, unknown>);
   transferContextError?: { status: number; error: string };
   confirmationUpdateId?: string;
 };
@@ -281,8 +284,14 @@ export async function mockPurchaseApis(
         });
         return;
       }
+      const probeSender = route.request().headers()["x-probe-sender"]?.trim() || null;
+      const pathStatusBody =
+        typeof options.pathStatusBody === "function"
+          ? options.pathStatusBody(probeSender)
+          : options.pathStatusBody ??
+            (purchasePath === "token-standard" ? tokenStandardPathBody : legacyPathBody);
       await route.fulfill({
-        json: purchasePath === "token-standard" ? tokenStandardPathBody : legacyPathBody,
+        json: pathStatusBody,
       });
       return;
     }

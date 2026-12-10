@@ -1,9 +1,9 @@
 export const BUY_DRAFT_KEY = "traffic-purchase-draft";
 
 export type BuyDraftStep = "target" | "quote" | "review" | "rejected" | "complete";
-export type BuyDraftMode = "bytes" | "usd" | "cc";
+type BuyDraftMode = "bytes" | "usd" | "cc";
 
-export type BuyDraftMember = {
+type BuyDraftMember = {
   memberId: string;
   totalConsumed: number;
   totalLimit: number;

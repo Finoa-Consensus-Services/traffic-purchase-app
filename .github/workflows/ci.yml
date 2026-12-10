@@ -66,6 +66,7 @@ jobs:
           node-version: 25
           cache: npm
       - run: npm ci
+      - run: npm run lint
       - run: npm test
       - run: npm run build
 
@@ -124,19 +125,36 @@ jobs:
             exit 1
           fi
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+          # GHCR sometimes closes the connection while committing a blob (EOF).
+          # Blobs already accepted are skipped on the next attempt.
+          push_image() {
+            ref="$1"
+            attempt=1
+            while [ "$attempt" -le 5 ]; do
+              if docker push "$ref"; then
+                return 0
+              fi
+              echo "docker push ${ref} failed (attempt ${attempt}/5)"
+              if [ "$attempt" -eq 5 ]; then
+                return 1
+              fi
+              sleep $((attempt * 10))
+              attempt=$((attempt + 1))
+            done
+          }
           # Any branch, including main, publishes branch-<name>-<sha>.
           # DevNet follows only branch-main-<sha>. TestNet follows any branch tag.
           # Main also publishes the bare SHA and latest.
           if [ "$GITHUB_REF_TYPE" = "branch" ]; then
             safe=$(printf '%s' "$GITHUB_REF_NAME" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_.-]/-/g' | cut -c1-40)
             docker tag traffic-purchase-app "$IMAGE:branch-${safe}-$GITHUB_SHA"
-            docker push "$IMAGE:branch-${safe}-$GITHUB_SHA"
+            push_image "$IMAGE:branch-${safe}-$GITHUB_SHA"
           fi
           if [ "$GITHUB_REF" = "refs/heads/main" ]; then
             docker tag traffic-purchase-app "$IMAGE:$GITHUB_SHA"
-            docker push "$IMAGE:$GITHUB_SHA"
+            push_image "$IMAGE:$GITHUB_SHA"
             docker tag traffic-purchase-app "$IMAGE:latest"
-            docker push "$IMAGE:latest"
+            push_image "$IMAGE:latest"
           fi
           # MainNet accepts vX.Y.Z only when that commit is already on main.
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
@@ -154,5 +172,5 @@ jobs:
               exit 0
             fi
             docker tag traffic-purchase-app "$IMAGE:$GITHUB_REF_NAME"
-            docker push "$IMAGE:$GITHUB_REF_NAME"
+            push_image "$IMAGE:$GITHUB_REF_NAME"
           fi

@@ -4,7 +4,7 @@ import {
   TRANSFER_FACTORY_INTERFACE_ID_V2,
 } from "@/lib/purchase/token-standard-constants";
 
-export type TransferFactoryV2ChoiceArguments = {
+type TransferFactoryV2ChoiceArguments = {
   transfer: TransferFactoryChoiceArguments["transfer"];
   actors: string[];
   extraArgs: TransferFactoryChoiceArguments["extraArgs"];

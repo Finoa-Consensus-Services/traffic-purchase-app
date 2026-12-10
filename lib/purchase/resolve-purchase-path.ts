@@ -19,8 +19,6 @@ export type ResolvedPurchasePath = PurchasePathStatus & {
   transferFactoryPathUsed: string | null;
 };
 
-export { pickTrafficReceiverPartyId };
-
 export async function probeTransferFactory(input: {
     receiverPartyId: string;
     synchronizerId: string;
@@ -134,9 +132,7 @@ export async function resolvePurchasePath(
   const detail =
     path === "token-standard"
       ? `Token Standard path ready (transfer-factory: ${transferFactoryPathUsed ?? "ok"}).`
-      : transferFactoryProbeError
-        ? `${base.detail} Transfer factory probe: ${transferFactoryProbeError}`
-        : `${base.detail} Transfer factory not probed.`;
+      : base.detail;
 
   return {
     ...base,

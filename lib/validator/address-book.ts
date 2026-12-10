@@ -4,7 +4,7 @@ export const VALIDATORS_COOKIE_NAME = "traffic-purchase-validators";
 export const MAX_SAVED_VALIDATORS = 20;
 export const MAX_VALIDATOR_LABEL_LENGTH = 40;
 /** Stay under the browser's ~4 KB cookie limit, including the name and attributes. */
-export const MAX_VALIDATOR_COOKIE_VALUE_LENGTH = 3800;
+const MAX_VALIDATOR_COOKIE_VALUE_LENGTH = 3800;
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
 export type SavedValidator = {
@@ -149,7 +149,7 @@ export function savedValidatorsWouldFit(
 function commit(entries: readonly SavedValidator[], store: ValidatorCookieStore): boolean {
   if (!fits(entries)) return false;
   const secure = store.secure ? "; Secure" : "";
-  const cookie = `${VALIDATORS_COOKIE_NAME}=${cookieValue(entries)}; Path=/buy; Max-Age=${MAX_AGE_SECONDS}; SameSite=Strict${secure}`;
+  const cookie = `${VALIDATORS_COOKIE_NAME}=${cookieValue(entries)}; Path=/; Max-Age=${MAX_AGE_SECONDS}; SameSite=Strict${secure}`;
   try {
     if (store.write(cookie) === false) return false;
   } catch {

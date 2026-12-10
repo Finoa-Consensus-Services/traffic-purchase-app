@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { useSmoothDisclosure } from "@/components/buy/useSmoothDisclosure";
 import { useSmoothSize } from "@/components/buy/useSmoothSize";
 import { SDK_VERSION } from "@canton-network/dapp-sdk";
 import { useDappContext } from "@/components/DappProvider";
 import { useAmuletBalance } from "@/hooks/useAmuletBalance";
-import { LOCAL_PREVIEW_WALLET_ID, isWalletUrl, localPreviewWalletEnabled } from "@/lib/local-preview";
+import { LOCAL_PREVIEW_WALLET_ID, isWalletUrl, localPreviewWalletEnabled, safeApprovalUrl } from "@/lib/local-preview";
 
 const PartyLayerModal = dynamic(
   () => import("@/components/buy/PartyLayerModal").then((mod) => mod.PartyLayerModal),
@@ -27,7 +28,24 @@ export function WalletDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const dialogRef = useSmoothSize<HTMLDialogElement>();
+  const {
+    ref: dialogRef,
+    sync: syncDialogSize,
+    cancel: cancelDialogSize,
+  } = useSmoothSize<HTMLDialogElement>({ dialog: true });
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const disclosureBodyRef = useRef<HTMLDivElement>(null);
+  const dialogMotion = useMemo(
+    () => ({ sync: syncDialogSize, cancel: cancelDialogSize }),
+    [syncDialogSize, cancelDialogSize],
+  );
+  const { expanded, toggle, reset, closePanel } = useSmoothDisclosure(
+    dialogRef,
+    detailsRef,
+    disclosureBodyRef,
+    dialogMotion,
+    open,
+  );
   const {
     ready,
     status,
@@ -45,12 +63,13 @@ export function WalletDialog({
     removeSavedWallet,
     partyLayerEnabled,
   } = useDappContext();
-  const { totalCc, loading, error: balanceError } = useAmuletBalance();
+  const { totalCc, loading, error: balanceError, refresh } = useAmuletBalance();
   const [remoteLabel, setRemoteLabel] = useState("");
   const [remoteUrl, setRemoteUrl] = useState("");
   const [adding, setAdding] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [partyLayerOpen, setPartyLayerOpen] = useState(false);
+  const ignoreNextDialogClose = useRef(false);
   const connected = connection?.isConnected === true;
   const showChooser = !connected || switching;
   const wasConnected = useRef(connected);
@@ -66,12 +85,22 @@ export function WalletDialog({
     if (loggedIn) setPartyLayerOpen(false);
   }, [connected, open, onClose]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+    if (partyLayerOpen) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+      syncDialogSize();
+    } else if (!open && dialog.open) {
+      cancelDialogSize();
+      dialog.close();
+      reset();
+    } else if (!open) {
+      cancelDialogSize();
+      reset();
+    }
+  }, [dialogRef, open, partyLayerOpen, syncDialogSize, cancelDialogSize, reset]);
 
   useEffect(() => {
     if (!open) {
@@ -81,10 +110,33 @@ export function WalletDialog({
     void refreshWallets();
   }, [open, refreshWallets]);
 
+  useEffect(() => {
+    if (!showChooser) closePanel();
+  }, [showChooser, closePanel]);
+
+  const handleDialogClose = () => {
+    if (ignoreNextDialogClose.current) {
+      ignoreNextDialogClose.current = false;
+      return;
+    }
+    onClose();
+  };
+
   const handleOpenPartyLayer = () => {
     setSwitching(false);
+    // Closing the native dialog would end the connect flow. The page stays in
+    // that flow until PartyLayer itself closes, so Review does not show a
+    // stale connection error behind the picker.
+    ignoreNextDialogClose.current = true;
+    cancelDialogSize();
     dialogRef.current?.close();
-    setPartyLayerOpen(true);
+    reset();
+    const openPicker = () => setPartyLayerOpen(true);
+    if (connected || error) {
+      void disconnectWallet().finally(openPicker);
+      return;
+    }
+    openPicker();
   };
 
   const finishPartyLayerDialog = () => {
@@ -221,8 +273,8 @@ export function WalletDialog({
           </button>
         </div>
       ) : null}
-      {approvalUrl ? (
-        <a className={primaryButton} href={approvalUrl} target="_blank" rel="noreferrer">
+      {safeApprovalUrl(approvalUrl) ? (
+        <a className={primaryButton} href={safeApprovalUrl(approvalUrl)!} target="_blank" rel="noreferrer">
           Open wallet
         </a>
       ) : null}
@@ -242,7 +294,7 @@ export function WalletDialog({
       ref={dialogRef}
       className="vt-dialog"
       aria-labelledby="wallet-dialog-title"
-      onClose={onClose}
+      onClose={handleDialogClose}
     >
       <div className="grid gap-5">
         <h2 id="wallet-dialog-title" className="text-[1.8rem] leading-tight font-bold tracking-tight text-primary">
@@ -281,6 +333,16 @@ export function WalletDialog({
           <div className="grid gap-3">
             {partyLayerEnabled ? (
               <>
+                {error ? (
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    disabled={busy}
+                    onClick={() => void disconnectWallet()}
+                  >
+                    Disconnect
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className={primaryButton}
@@ -289,11 +351,16 @@ export function WalletDialog({
                 >
                   Connect Wallet
                 </button>
-                <details>
-                  <summary className="flex h-12 list-none items-center justify-center rounded-full border border-line bg-surface px-5 text-sm font-bold tracking-tight text-primary">
+                <details ref={detailsRef} open={expanded}>
+                  <summary
+                    className="flex h-12 cursor-pointer list-none items-center justify-center rounded-full border border-line bg-surface px-5 text-sm font-bold tracking-tight text-primary"
+                    onClick={toggle}
+                  >
                     Other connection methods
                   </summary>
-                  <div className="mt-3 grid gap-3">{legacyChooser}</div>
+                  <div ref={disclosureBodyRef}>
+                    <div className="grid gap-3 pt-3">{legacyChooser}</div>
+                  </div>
                 </details>
               </>
             ) : (
@@ -310,6 +377,16 @@ export function WalletDialog({
                 onClick={handleReconnectLoop}
               >
                 Reconnect Loop
+              </button>
+            ) : null}
+            {balanceError ? (
+              <button
+                type="button"
+                className={status?.provider?.id === "loop" ? secondaryButton : primaryButton}
+                disabled={busy || loading}
+                onClick={() => void refresh()}
+              >
+                Check balance
               </button>
             ) : null}
             <button

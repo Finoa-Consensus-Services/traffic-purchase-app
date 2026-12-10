@@ -57,7 +57,7 @@ export function sanitizeProviderErrorMessage(message: string): string {
 }
 
 /** Normalize wallet / SDK failures to a CIP-0103 `JsonRpcError` when possible. */
-export function normalizeProviderError(error: unknown) {
+function normalizeProviderError(error: unknown) {
   return toJsonRpcError(error);
 }
 
@@ -162,7 +162,15 @@ export function providerFailureDiagnostic(
       ? "Loop"
       : walletId === "vala"
         ? "Vala"
-        : "Wallet";
+        : walletId === "console"
+          ? "Console"
+          : walletId === "send"
+            ? "Send"
+            : walletId === "nightly"
+              ? "Nightly"
+              : walletId === "bron"
+                ? "Bron"
+                : "Wallet";
   const codeLabel = code === undefined ? "" : ` (${String(code)})`;
   return {
     walletId,
@@ -191,6 +199,19 @@ export function messageForTxFailure(reason?: string): string {
     return reason;
   }
   return "The transaction failed in your wallet.";
+}
+
+/** A ledger read timing out is not a stuck wallet session. */
+export function isLedgerReadTimeout(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const details = (error as { details?: { operation?: unknown } }).details;
+  if (details?.operation === "ledgerApi") return true;
+  const message = (error as { message?: unknown }).message;
+  return (
+    typeof message === "string" &&
+    /ledgerApi/i.test(message) &&
+    /timed out/i.test(message)
+  );
 }
 
 export function isUnsupportedWalletOperation(error: unknown): boolean {

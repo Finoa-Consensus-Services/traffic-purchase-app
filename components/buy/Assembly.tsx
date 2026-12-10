@@ -151,7 +151,10 @@ export function Assembly({
   const filterId = useId().replace(/:/g, "");
   const layerRef = useRef<SVGGElement>(null);
   const modeRef = useRef(mode);
-  modeRef.current = mode;
+
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
 
   useEffect(() => {
     const layer = layerRef.current;

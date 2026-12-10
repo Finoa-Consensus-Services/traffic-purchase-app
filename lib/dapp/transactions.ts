@@ -14,6 +14,7 @@ import {
 } from "@/lib/dapp/errors";
 import { updateIdFromPartyLayerReceipt } from "@/lib/dapp/party-layer-receipt";
 import { installPopupCapture } from "@/lib/dapp/popup-capture";
+import { reportWalletSignatureApproval } from "@/lib/dapp/signature-approval";
 import { TIMEOUT_MESSAGE, watchTransaction, type TxListener } from "@/lib/dapp/tx-match";
 import { errorCodes } from "@canton-network/core-rpc-errors";
 
@@ -34,7 +35,7 @@ export type SubmitProvider = TxListener<TxChangedEvent> & {
   request(args: { method: "prepareExecute"; params: PrepareExecuteParams }): Promise<unknown>;
 };
 
-export type PartyLayerSubmitReceipt = {
+type PartyLayerSubmitReceipt = {
   updateId?: string;
   commandId?: string;
   transactionHash?: string;
@@ -269,6 +270,10 @@ export async function submitPrepareExecute(
     providerType: status?.provider?.providerType,
   });
 
+  const onTxChanged = (event: unknown) => {
+    reportWalletSignatureApproval(event);
+  };
+  options?.provider?.on("txChanged", onTxChanged as (event: TxChangedEvent) => void);
   const confirmationController = new AbortController();
   const pendingConfirmation = options?.confirmExecuted
     ? options.confirmExecuted(commandId, confirmationController.signal).then(
@@ -428,5 +433,9 @@ export async function submitPrepareExecute(
     return result;
   } finally {
     confirmationController.abort();
+    options?.provider?.removeListener(
+      "txChanged",
+      onTxChanged as (event: TxChangedEvent) => void,
+    );
   }
 }

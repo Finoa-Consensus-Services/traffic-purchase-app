@@ -39,7 +39,7 @@ test("saveValidator stores a validator and reads it back", () => {
     { label: "North", memberId },
   ]);
   assert.equal(cookies.writes[0]?.includes(`${VALIDATORS_COOKIE_NAME}=`), true);
-  assert.equal(cookies.writes[0]?.includes("Path=/buy"), true);
+  assert.equal(cookies.writes[0]?.includes("Path=/;"), true);
   assert.equal(cookies.writes[0]?.includes("SameSite=Strict"), true);
   assert.equal(cookies.writes[0]?.includes("Max-Age=31536000"), true);
   assert.equal(cookies.writes[0]?.includes("Secure"), false);

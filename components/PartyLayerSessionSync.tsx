@@ -1,21 +1,24 @@
 "use client";
 
 import { useEffect } from "react";
-import { useAccount, usePartyLayer } from "@partylayer/react";
+import { useAccount, usePartyLayer, usePartyLayerContext } from "@partylayer/react";
 import { toWalletId } from "@partylayer/core";
 import { useDappContext } from "@/components/DappProvider";
 import { usePartyLayerClientReset } from "@/components/PartyLayerShell";
+import { shouldResetPartyLayerClientOnDisconnect } from "@/lib/dapp/party-layer-connect";
 import { clearLoopPartyLayerSession } from "@/lib/dapp/loop-cip103-adapter";
 import {
   commandIdFromPartyLayerStatus,
   updateIdFromPartyLayerStatus,
 } from "@/lib/dapp/party-layer-receipt";
-import { phaseFromProviderError } from "@/lib/dapp/errors";
+import { isLedgerReadTimeout, phaseFromProviderError } from "@/lib/dapp/errors";
 import { reportWalletFailure } from "@/lib/dapp/wallet-interaction";
 
 export function PartyLayerSessionSync() {
   const client = usePartyLayer();
+  const { session } = usePartyLayerContext();
   const { isConnected } = useAccount();
+  const recognizedSession = session && !session.networkMismatch ? session : null;
   const resetPartyLayerClient = usePartyLayerClientReset();
   const {
     adoptPartyLayerProvider,
@@ -39,6 +42,7 @@ export function PartyLayerSessionSync() {
   useEffect(
     () =>
       client.on("session:disconnected", () => {
+        if (!shouldResetPartyLayerClientOnDisconnect()) return;
         resetPartyLayerClient();
       }),
     [client, resetPartyLayerClient],
@@ -47,7 +51,7 @@ export function PartyLayerSessionSync() {
   useEffect(
     () =>
       client.on("error", (event) => {
-        if (event.type !== "error") return;
+        if (event.type !== "error" || isLedgerReadTimeout(event.error)) return;
         const partyLayerError = event.error as Error & {
           details?: Record<string, unknown>;
         };
@@ -89,7 +93,7 @@ export function PartyLayerSessionSync() {
   }, [client, registerPartyLayerReconnect]);
 
   useEffect(() => {
-    if (!isConnected) {
+    if (!recognizedSession) {
       registerPartyLayerSubmit(null);
       releasePartyLayerProvider();
       return;
@@ -100,13 +104,13 @@ export function PartyLayerSessionSync() {
   }, [
     adoptPartyLayerProvider,
     client,
-    isConnected,
+    recognizedSession,
     registerPartyLayerSubmit,
     releasePartyLayerProvider,
   ]);
 
   useEffect(() => {
-    if (!isConnected) return;
+    if (!recognizedSession) return;
     return client.on("tx:status", (event) => {
       if (!("status" in event)) return;
       const statusEvent = event as typeof event & { status: string };
@@ -133,7 +137,7 @@ export function PartyLayerSessionSync() {
         payload: { updateId, completionOffset: 0 },
       });
     });
-  }, [client, isConnected]);
+  }, [client, recognizedSession]);
 
   return null;
 }

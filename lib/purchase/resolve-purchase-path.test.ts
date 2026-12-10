@@ -110,6 +110,8 @@ test("resolvePurchasePath falls back to legacy when no probe sender is configure
   assert.equal(status.tokenStandardAvailable, false);
   assert.equal(status.transferFactoryAvailable, false);
   assert.match(status.transferFactoryProbeError ?? "", /Connect a wallet/);
+  assert.doesNotMatch(status.detail, /Transfer factory probe/);
+  assert.doesNotMatch(status.detail, /TRAFFIC_PURCHASE_PROBE_SENDER/);
 });
 
 test("resolvePurchasePath falls back to legacy on synchronizer mismatch or probe error", async () => {

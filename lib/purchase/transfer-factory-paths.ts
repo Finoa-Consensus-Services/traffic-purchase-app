@@ -14,11 +14,6 @@ export function transferRegistryBaseUrl(): string | null {
   return null;
 }
 
-/** @deprecated Use transferRegistryBaseUrl */
-export function transferFactoryRegistryBaseUrl(): string | null {
-  return transferRegistryBaseUrl();
-}
-
 /** Paths relative to the registry base (scan-proxy or standalone registry). */
 export function transferFactoryPostPaths(): string[] {
   const fromEnv = process.env.SCAN_TRANSFER_FACTORY_PATH?.trim();

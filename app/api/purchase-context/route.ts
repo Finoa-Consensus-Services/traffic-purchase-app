@@ -10,7 +10,13 @@ export async function GET(request: Request) {
     return NextResponse.json(fixturePurchaseContext());
   }
   const token = bearerFrom(request);
-  const synchronizerId = new URL(request.url).searchParams.get("synchronizerId");
+  const synchronizerId = new URL(request.url).searchParams.get("synchronizerId")?.trim() || null;
+  if (synchronizerId && synchronizerId.length > 512) {
+    return NextResponse.json(
+      { ok: false, error: "synchronizerId must be 512 characters or fewer." },
+      { status: 400 },
+    );
+  }
   try {
     const context = await fetchPurchaseContext(token, { synchronizerId });
     return NextResponse.json({

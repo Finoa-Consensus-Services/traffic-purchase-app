@@ -246,6 +246,41 @@ test("listAmuletHoldings skips non-Amulet instruments, allows expired locks, and
   );
 });
 
+test("listAmuletHoldings uses a wildcard when specific filters return no Canton Coin", async () => {
+  const bodies: unknown[] = [];
+  const ledgerApi = async (params: {
+    resource: string;
+    body?: unknown;
+  }): Promise<Record<string, unknown>> => {
+    if (params.resource === "/v2/state/ledger-end") return { offset: 40 };
+    bodies.push(params.body);
+    const serialized = JSON.stringify(params.body);
+    if (!serialized.includes("WildcardFilter")) return { activeContracts: [] };
+    return {
+      activeContracts: [
+        {
+          contractEntry: {
+            JsActiveContract: {
+              createdEvent: {
+                contractId: "wildcard-amulet",
+                templateId: "Splice.Amulet:Amulet",
+                createArgument: { amount: { initialAmount: "2.5" } },
+              },
+            },
+          },
+        },
+      ],
+    };
+  };
+
+  const holdings = await listAmuletHoldings(ledgerApi, "alice::1220");
+  assert.deepEqual(
+    holdings.map((row) => [row.contractId, row.amountCc]),
+    [["wildcard-amulet", 2.5]],
+  );
+  assert.equal(JSON.stringify(bodies.at(-1)).includes("WildcardFilter"), true);
+});
+
 test("listAmuletHoldings surfaces the wallet error when every ACS request fails", async () => {
   const ledgerApi = async (params: {
     resource: string;

@@ -9,6 +9,7 @@ import {
   memberFixture,
   mockPurchaseApis,
   pricedQuote,
+  tokenStandardPathBody,
   type MemberFixture,
   type PurchaseApiOptions,
 } from "./network";
@@ -132,7 +133,8 @@ test("approved purchase credits traffic", async ({ page }) => {
   );
   expect(JSON.stringify(prepared)).toContain("AmuletRules_BuyMemberTraffic");
 
-  await expect(main(page).getByText("Traffic balance")).toBeVisible();
+  await expect(main(page).getByText("Available")).toBeVisible();
+  await expect(main(page).getByText("Allowance")).toBeVisible();
   await page.route("**/api/lookup", async (route) => {
     await route.fulfill({
       json: {
@@ -247,6 +249,254 @@ test("rejected signature returns to a declined screen", async ({ page }) => {
   await expect(main(page).getByText("1,000,000 bytes")).toBeVisible();
 });
 
+test("other connection methods grow downward without jumping", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1400 });
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
+  const dialog = await openWalletDialog(page);
+  await expect(dialog.getByRole("button", { name: "Playwright wallet" })).toHaveCount(0);
+  await expect
+    .poll(() => dialog.locator("details").evaluate((el) => el.textContent ?? ""))
+    .toContain("Playwright wallet");
+
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+
+  const motion = await page.evaluate(async () => {
+    const dialogEl = document.querySelector("dialog.vt-dialog");
+    const summary = dialogEl?.querySelector("summary");
+    if (!dialogEl || !summary) return null;
+    const before = dialogEl.getBoundingClientRect();
+    const toggleBefore = summary.getBoundingClientRect();
+    summary.click();
+    const waitForGrowth = performance.now() + 900;
+    while (performance.now() < waitForGrowth) {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      if (dialogEl.getBoundingClientRect().height > before.height + 1) break;
+    }
+    const frames: { height: number; top: number; toggle: number; t: number }[] = [];
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = () => {
+        const box = dialogEl.getBoundingClientRect();
+        const toggle = summary.getBoundingClientRect();
+        frames.push({
+          height: box.height,
+          top: box.top,
+          toggle: toggle.top,
+          t: performance.now() - started,
+        });
+        if (performance.now() - started < 520) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    return {
+      before: { height: before.height, top: before.top, toggle: toggleBefore.top },
+      frames,
+    };
+  });
+  if (!motion || motion.frames.length < 3) throw new Error("could not sample the disclosure");
+
+  const late = motion.frames[motion.frames.length - 1];
+  expect(late.height).toBeGreaterThan(motion.before.height + 24);
+  const early =
+    motion.frames.find((frame) => frame.height > motion.before.height + 1) ?? late;
+  if (early.height <= motion.before.height + 1) {
+    throw new Error("dialog never started growing after opening other connection methods");
+  }
+  expect(late.height).toBeGreaterThan(early.height + 12);
+  for (const frame of motion.frames) {
+    if (frame.height <= motion.before.height + 1) continue;
+    expect(Math.abs(frame.top - motion.before.top)).toBeLessThan(2);
+    expect(Math.abs(frame.toggle - motion.before.toggle)).toBeLessThan(2);
+  }
+  await expect(dialog.getByRole("button", { name: "Playwright wallet" })).toBeVisible();
+
+  await dialog.getByText("Other connection methods", { exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Playwright wallet" })).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const box = await dialog.boundingBox();
+      if (!box) return Number.POSITIVE_INFINITY;
+      return Math.abs(box.height - motion.before.height) + Math.abs(box.y - motion.before.top);
+    })
+    .toBeLessThan(3);
+});
+
+test("a tall connection list eases up just enough to stay on screen", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "traffic-purchase-saved-wallets",
+      JSON.stringify([
+        { label: "Walley", dappApiUrl: "https://api.dev.walley.cc/api/v0/dapp" },
+        { label: "Vala", dappApiUrl: "https://dev.vala-wallet.cc/api/dapp/v1" },
+        { label: "Console Wallet", dappApiUrl: "https://console.example/api/dapp/v1" },
+      ]),
+    );
+  });
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
+  const dialog = await openWalletDialog(page);
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+  await expect
+    .poll(() => dialog.locator("details").evaluate((el) => el.textContent ?? ""))
+    .toContain("Console Wallet");
+
+  const motion = await page.evaluate(async () => {
+    const dialogEl = document.querySelector("dialog.vt-dialog");
+    const summary = dialogEl?.querySelector("summary");
+    if (!dialogEl || !summary) return null;
+    const before = dialogEl.getBoundingClientRect();
+    summary.click();
+    const frames: { top: number; bottom: number; t: number }[] = [];
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = () => {
+        const box = dialogEl.getBoundingClientRect();
+        frames.push({ top: box.top, bottom: box.bottom, t: performance.now() - started });
+        if (performance.now() - started < 520) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    return { beforeTop: before.top, beforeHeight: before.height, frames, viewport: window.innerHeight };
+  });
+  if (!motion || motion.frames.length < 3) throw new Error("could not sample the disclosure");
+  const last = motion.frames[motion.frames.length - 1];
+  expect(last.top).toBeLessThan(motion.beforeTop - 12);
+  expect(last.bottom).toBeLessThanOrEqual(motion.viewport - 15);
+  expect(
+    motion.frames.some((frame) => frame.top < motion.beforeTop - 4 && frame.top > last.top + 4),
+  ).toBe(true);
+  for (let i = 1; i < motion.frames.length; i += 1) {
+    const prev = motion.frames[i - 1];
+    const curr = motion.frames[i];
+    expect(curr.top).toBeLessThanOrEqual(prev.top + 0.5);
+    expect(curr.bottom).toBeLessThanOrEqual(motion.viewport - 15);
+    const frameSpan = Math.max((curr.t - prev.t) / 16, 1);
+    expect(Math.abs(curr.top - prev.top) / frameSpan).toBeLessThan(24);
+  }
+});
+
+test("wallet dialog stays stable across add-form clamping, idle ticks, collapse, and viewport resize", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "traffic-purchase-saved-wallets",
+      JSON.stringify([
+        { label: "Walley", dappApiUrl: "https://api.dev.walley.cc/api/v0/dapp" },
+        { label: "Vala", dappApiUrl: "https://dev.vala-wallet.cc/api/dapp/v1" },
+        { label: "Console Wallet", dappApiUrl: "https://console.example/api/dapp/v1" },
+      ]),
+    );
+  });
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
+  const dialog = await openWalletDialog(page);
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+  await expect
+    .poll(() => dialog.locator("details").evaluate((el) => el.textContent ?? ""))
+    .toContain("Console Wallet");
+
+  const collapsed = await dialog.boundingBox();
+  if (!collapsed) throw new Error("collapsed dialog missing");
+
+  await dialog.getByText("Other connection methods", { exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Add a wallet" })).toBeVisible();
+  await page.waitForTimeout(480);
+
+  const addMotion = await page.evaluate(async () => {
+    const dialogEl = document.querySelector("dialog.vt-dialog") as HTMLElement | null;
+    const addBtn = dialogEl?.querySelector('button[aria-label="Add a wallet"]') as HTMLElement | null;
+    if (!dialogEl || !addBtn) return null;
+    addBtn.click();
+    const frames: { top: number; height: number; bottom: number }[] = [];
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = () => {
+        const box = dialogEl.getBoundingClientRect();
+        frames.push({ top: box.top, height: box.height, bottom: box.bottom });
+        if (performance.now() - started < 520) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    return { frames, viewport: window.innerHeight };
+  });
+  if (!addMotion) throw new Error("could not sample add-form growth");
+  for (const frame of addMotion.frames) {
+    expect(frame.bottom).toBeLessThanOrEqual(addMotion.viewport - 15);
+  }
+
+  const idleCheck = await page.evaluate(async () => {
+    const dialogEl = document.querySelector("dialog.vt-dialog") as HTMLElement | null;
+    if (!dialogEl) return null;
+    let locked = false;
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = () => {
+        if (dialogEl.style.height !== "" || dialogEl.style.overflow === "hidden") locked = true;
+        if (performance.now() - started < 1250) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    return { locked };
+  });
+  expect(idleCheck?.locked).toBe(false);
+
+  const closeMotion = await page.evaluate(async () => {
+    const dialogEl = document.querySelector("dialog.vt-dialog") as HTMLElement | null;
+    const summary = dialogEl?.querySelector("summary") as HTMLElement | null;
+    if (!dialogEl || !summary) return null;
+    summary.click();
+    const frames: { top: number; height: number }[] = [];
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = () => {
+        const box = dialogEl.getBoundingClientRect();
+        frames.push({ top: box.top, height: box.height });
+        if (performance.now() - started < 540) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    return frames;
+  });
+  if (!closeMotion || closeMotion.length < 3) throw new Error("could not sample clamped close");
+  for (let i = 1; i < closeMotion.length; i += 1) {
+    expect(closeMotion[i].height).toBeLessThanOrEqual(closeMotion[i - 1].height + 0.5);
+    expect(closeMotion[i].top).toBeGreaterThanOrEqual(closeMotion[i - 1].top - 0.5);
+  }
+  await expect
+    .poll(async () => {
+      const box = await dialog.boundingBox();
+      if (!box) return Number.POSITIVE_INFINITY;
+      return Math.abs(box.height - collapsed.height) + Math.abs(box.y - collapsed.y);
+    })
+    .toBeLessThan(3);
+
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await dialog.getByText("Other connection methods", { exact: true }).click();
+  await page.waitForTimeout(480);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await expect
+    .poll(async () => {
+      const box = await dialog.boundingBox();
+      if (!box) return Number.POSITIVE_INFINITY;
+      return box.y + box.height;
+    })
+    .toBeLessThanOrEqual(600 - 15);
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await expect
+    .poll(async () => {
+      const box = await dialog.boundingBox();
+      if (!box) return Number.POSITIVE_INFINITY;
+      return Math.abs(box.y + box.height / 2 - 500);
+    })
+    .toBeLessThan(5);
+});
+
 test("PartyLayer connect buys traffic and keeps the current wallet list collapsed", async ({ page }) => {
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   await quoteOneMegabyte(page);
@@ -315,9 +565,7 @@ test("PartyLayer shows the wallet connection phase when a backend refuses the se
   const partyLayer = page.getByRole("dialog", { name: "Connect Wallet", exact: true });
   await partyLayer.getByRole("button", { name: "Playwright wallet" }).click();
 
-  const diagnostic = page.getByRole("alert").filter({ hasText: "Wallet diagnostic" });
-  await expect(diagnostic).toBeVisible();
-  await expect(diagnostic.getByText(/Wallet connection failed/)).toBeVisible();
+  await expect(page.getByText("Wallet diagnostic")).toHaveCount(0);
   await expect(page.locator("header").getByRole("button", { name: "Connect wallet" })).toBeVisible();
 });
 
@@ -426,8 +674,8 @@ test("unknown submission reconciles before allowing another purchase", async ({ 
   await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
   await expect(main(page).getByText(/Submission status is unknown/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Check status" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start over" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open wallet settings" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Start over" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Open wallet settings" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
 
   await page.evaluate(() => {
@@ -451,6 +699,74 @@ test("unknown submission reconciles before allowing another purchase", async ({ 
         .length ?? 0,
   );
   expect(prepareCalls).toBe(1);
+});
+
+test("the wallet picker hides review errors until it closes", async ({ page }) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)], approvedWallet, {
+    pathStatusError: { status: 503, error: "Purchase path offline" },
+  });
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await page.getByRole("button", { name: "Review" }).click();
+  const pathError = main(page).getByText("Purchase path offline");
+  await expect(pathError).toBeVisible();
+
+  await page.locator("header").getByRole("button", { name: /alice::1220/ }).click();
+  const wallet = page.getByRole("dialog", { name: "Wallet", exact: true });
+  await expect(wallet).toBeVisible();
+  await expect(pathError).toBeHidden();
+
+  await wallet.getByRole("button", { name: "Switch wallet" }).click();
+  const connect = page.getByRole("dialog", { name: "Connect wallet", exact: true });
+  await connect.getByRole("button", { name: "Connect Wallet", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Connect Wallet", exact: true })).toBeVisible();
+  await expect(pathError).toBeHidden();
+
+  await page.keyboard.press("Escape");
+  await expect(pathError).toBeVisible();
+});
+
+test("a dropped wallet on review stays inside the card", async ({ page }) => {
+  const party = `splice_traffic-manager::${"1".repeat(64)}abcd`;
+  const probeError =
+    "Connect a wallet (or set TRAFFIC_PURCHASE_PROBE_SENDER) so path detection can call transfer-factory with a real sender party.";
+  await openBuy(page, [memberFixture(MEMBER_ID)], approvedWallet, {
+    pathStatusBody: (sender) =>
+      sender
+        ? tokenStandardPathBody
+        : {
+            ok: true,
+            path: "legacy",
+            detail: `Using the reserved traffic-purchase receiver ${party}. See https://docs.canton.network/global-synchronizer/deployment/synchronizer-traffic#buying-traffic-with-a-token-standard-transfer. Transfer factory probe: ${probeError}`,
+            receiverPartyId: party,
+            transferFactoryAvailable: false,
+            transferFactoryProbeError: probeError,
+            transferFactoryPathUsed: null,
+            tokenStandardAvailable: false,
+          },
+  });
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await page.getByRole("button", { name: "Review" }).click();
+  await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
+  await expect(main(page).getByText(party)).toHaveCount(0);
+
+  await page.locator("header").getByRole("button", { name: /alice::1220/ }).click();
+  await page.getByRole("dialog", { name: "Wallet", exact: true }).getByRole("button", { name: "Disconnect" }).click();
+
+  await expect(main(page).getByText("Connect a wallet to use token transfer.")).toBeVisible();
+  await expect(main(page).getByText("From wallet")).toBeVisible();
+  await expect(main(page).getByText(probeError)).toHaveCount(0);
+  await expect(main(page).getByText(party)).toHaveCount(0);
+  await expect(main(page).getByRole("button", { name: "Retry transfer factory" })).toHaveCount(0);
+  await expect(page.locator("#purchase-step-panel")).toBeVisible();
+  const overflow = await page.locator("#purchase-step-panel").evaluate((card) => {
+    const summary = card.querySelector("[aria-label='Transfer']");
+    if (!(summary instanceof HTMLElement)) return 999;
+    return summary.getBoundingClientRect().right - card.getBoundingClientRect().right;
+  });
+  expect(overflow).toBeLessThanOrEqual(1);
+  await expect(main(page).getByRole("button", { name: "Connect wallet", exact: true })).toBeVisible();
 });
 
 test("disconnect clears the connected party", async ({ page }) => {
@@ -994,8 +1310,17 @@ test("a saved validator stays after reload, can be renamed, reused, and removed"
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   await findValidator(page, MEMBER_ID);
   await expect(main(page).getByText("One validator found.")).toBeVisible();
-  await expect(main(page).getByText("Allowance")).toBeVisible();
-  await expect(main(page).getByText("Purchased")).toBeVisible();
+  const allowance = main(page).getByText("Allowance");
+  const available = main(page).getByText("Available");
+  await expect(allowance).toBeVisible();
+  await expect(main(page).getByText("Purchased")).toHaveCount(0);
+  await expect(available).toBeVisible();
+  const allowanceBox = await allowance.boundingBox();
+  const availableBox = await available.boundingBox();
+  expect(allowanceBox).not.toBeNull();
+  expect(availableBox).not.toBeNull();
+  expect(Math.abs(allowanceBox!.y - availableBox!.y)).toBeLessThan(2);
+  expect(availableBox!.x).toBeGreaterThan(allowanceBox!.x);
   await expect(main(page).getByText(MEMBER_ID, { exact: true })).toHaveCount(1);
 
   await page.getByRole("textbox", { name: "Save to address book" }).fill("North");

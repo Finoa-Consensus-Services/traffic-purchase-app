@@ -1,3 +1,5 @@
+import { safeApprovalUrl } from "@/lib/local-preview";
+
 export type InFlightTx = {
   commandId?: string;
   status: string;
@@ -10,7 +12,7 @@ export type TxListener<T> = {
 
 const TIMEOUT_MESSAGE = "Timed out waiting for the wallet to finish the transaction.";
 
-export function isTerminalTx(event: InFlightTx) {
+function isTerminalTx(event: InFlightTx) {
   return event.status === "executed" || event.status === "failed";
 }
 
@@ -24,9 +26,8 @@ export function matchInFlightTx<T extends InFlightTx>(commandId: string, events:
 }
 
 export function blockedApprovalUrl(opened: boolean, url: string | undefined) {
-  const trimmed = url?.trim() ?? "";
-  if (opened || trimmed.length === 0) return undefined;
-  return trimmed;
+  if (opened) return undefined;
+  return safeApprovalUrl(url) ?? undefined;
 }
 
 type PopupOpen = (url?: string | URL, target?: string, features?: string) => Window | null;

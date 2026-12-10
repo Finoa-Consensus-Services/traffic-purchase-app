@@ -86,7 +86,7 @@ export function minimumPurchaseUsd(rates: TrafficRates): number {
 }
 
 /** USD of the bytes the ledger would credit from this CC at these rates. */
-export function creditedPurchaseUsd(cc: number, rates: TrafficRates): number {
+function creditedPurchaseUsd(cc: number, rates: TrafficRates): number {
   return (trafficBytesFromCc(cc, rates) * rates.extraTrafficPriceUsdPerMb) / BYTES_PER_MB;
 }
 
