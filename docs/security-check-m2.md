@@ -4,11 +4,11 @@
 | --- | --- |
 | **Application** | Canton Traffic Purchase App (`Finoa-Consensus-Services/traffic-purchase-app`) |
 | **Milestone** | Milestone 2 (M2) — Internal Security Check |
-| **Assessment Date** | 2026-12-10 |
-| **Branch / PR** | `fix/devnet-https-redirect` ([PR #16](https://github.com/Finoa-Consensus-Services/traffic-purchase-app/pull/16)) |
-| **Live Deployment Checked** | Staging / TestNet (`https://testnet.trafficpurchase.cc/`, `https://app-testnet.trafficpurchase.cc/buy`) + transport cross-check on DevNet (`https://devnet.trafficpurchase.cc/`, `https://app-devnet.trafficpurchase.cc/buy`) |
+| **Assessment Date** | 2026-12-10 (post-deploy verification updated 2026-12-11) |
+| **Branch / PR** | `main` (`6bbab44`, merged via [PR #16](https://github.com/Finoa-Consensus-Services/traffic-purchase-app/pull/16)) |
+| **Live Deployment Checked** | DevNet (`https://devnet.trafficpurchase.cc/`, `https://app-devnet.trafficpurchase.cc/buy`) and TestNet (`https://testnet.trafficpurchase.cc/`, `https://app-testnet.trafficpurchase.cc/buy`) |
 | **Settlement Network** | Canton DevNet (`global-domain::1220be58c29e65de40bf273be1dc2b266d43a9a002ea5b18955aeef7aac881bb471a`, `migration_id = 1`) |
-| **Verdict** | **PASS for M2** — Zero Critical or High findings; all in-app Low findings remediated in M2; transport HSTS (Medium) tracked separately for Cloudflare edge rollout with app-layer `proxy.ts` defense-in-depth in place. |
+| **Verdict** | **PASS for M2** — Zero Critical or High findings; all in-app Low findings (**L-1**, **L-2**, **L-3**) and app-layer HTTPS/HSTS (`Strict-Transport-Security: max-age=86400`) verified live across DevNet and TestNet hosts on 2026-12-11; Cloudflare long-horizon edge HSTS (`max-age>=31536000`) tracked as an operational edge upgrade. |
 
 ---
 
@@ -62,7 +62,7 @@ This M2 internal security assessment combines:
 ## 3. Verification Evidence
 
 ### 3.1 Live DevNet Settlement Proof (All 3 Wallets)
-All three wallets completed live Token Standard traffic purchases of **170.0294717752 CC** to the reserved Splice traffic receiver `splice_traffic-manager::1220000000000000000000000000000000000000000000000000000000000000abcd`:
+All three wallets completed live Token Standard traffic purchases of **170.0294717752 CC** to the reserved Splice traffic receiver `splice_traffic-manager::1220000000000000000000000000000000000000000000000000000000000000abcd` (full matrix including other PartyLayer-supported wallets in [docs/wallet-compatibility-matrix.md](wallet-compatibility-matrix.md)):
 
 | Wallet | Payer Party | Target Validator | Recorded (UTC) | Ledger Update (Lighthouse) |
 | --- | --- | --- | --- | --- |
@@ -70,7 +70,7 @@ All three wallets completed live Token Standard traffic purchases of **170.02947
 | **Vala** | `lunar::1220ded3…5f422b` | `PAR::FCS-3::12200fd9…f3d63` | 2026-12-08 10:20:49 | [`1220e51cf660…9d9adec7`](https://lighthouse.devnet.cantonloop.com/transactions/1220e51cf660776305cc962ea66e1248324889af884e1ab278bab4aafd838d9adec7) |
 | **Console** | `consolewallet-testtrafficapp::1220a6ca…fd91a` | `PAR::FCS-1::12202f4b…ce395` | 2026-12-09 15:52:08 | [`12209935702d…a683b9d54`](https://lighthouse.devnet.cantonloop.com/transactions/12209935702d1fcb0b38922be34068a1b176fd8b508bfb9268abea7660ea683b9d54) |
 
-### 3.2 Live TestNet Endpoint & Header Verification (2026-12-10)
+### 3.2 Live Endpoint & Header Verification (2026-12-10 Pre-Merge & 2026-12-11 Post-Deploy)
 
 | Check | Target | Observed Result |
 | --- | --- | --- |
@@ -83,8 +83,8 @@ All three wallets completed live Token Standard traffic purchases of **170.02947
 | Confirmation input validation & recency | `POST /api/purchase/confirmation` | Stale / malformed requests rejected with `400`; `Cache-Control: no-store` set |
 | HTML secret scan | `GET /buy` | Zero occurrences of `SCAN_BEARER_TOKEN`, `REGISTRY_BEARER_TOKEN`, `KEYCLOAK_CLIENT_SECRET`, or bearer JWTs |
 | Legal & 404 routes | `/terms`, `/privacy`, `/imprint`, `/nonexistent-security-probe` | `200`, `200`, `200`, `404` respectively |
-| Live HSTS & HTTP security headers (pre-remediation snapshot) | `https://testnet.trafficpurchase.cc/`, `https://app-testnet.trafficpurchase.cc/buy` | `Strict-Transport-Security`, `X-Frame-Options`, `Content-Security-Policy`, `Referrer-Policy`, `Permissions-Policy` absent; `x-powered-by: Next.js` present (see Findings **M-1** and **L-1**) |
-| Live `transfer-context` receiver check (pre-remediation snapshot) | `POST /api/purchase/transfer-context` | Accepted arbitrary `receiverPartyId` (`200`) and returned `502` on synchronizer mismatch (remediated in M2 — see Finding **L-2**) |
+| Live HSTS & HTTP security headers (**post-deploy 2026-12-11**) | `https://devnet.trafficpurchase.cc/`, `https://app-devnet.trafficpurchase.cc/buy`, `https://testnet.trafficpurchase.cc/`, `https://app-testnet.trafficpurchase.cc/buy` | All four hosts emit `strict-transport-security: max-age=86400`, `content-security-policy: frame-ancestors 'none'`, `x-frame-options: DENY`, `x-content-type-options: nosniff`, `referrer-policy: strict-origin-when-cross-origin`, and `permissions-policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()`; `x-powered-by` removed (verified closing **L-1** and app-layer **M-1**). |
+| Live `transfer-context` receiver & synchronizer pinning (**post-deploy 2026-12-11**) | `POST https://app-devnet.trafficpurchase.cc/api/purchase/transfer-context`, `POST https://app-testnet.trafficpurchase.cc/api/purchase/transfer-context` | Arbitrary `receiverPartyId` (`attacker::1220`) and mismatched `synchronizerId` (`wrong-sync::1220`) both rejected with `HTTP 400` (verified closing **L-2**). |
 
 ---
 
@@ -151,9 +151,9 @@ All three wallets completed live Token Standard traffic purchases of **170.02947
 
 | ID | Severity | Area | Finding | Solution & Verification | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M-1** | **Medium** | Transport Security (HTTPS / HSTS) | Live probe on 2026-12-10 confirmed HTTP→HTTPS `301` redirects are active at Cloudflare, but `Strict-Transport-Security` (HSTS) is not yet emitted on `testnet.trafficpurchase.cc`, `app-testnet.trafficpurchase.cc`, `devnet.trafficpurchase.cc`, or `app-devnet.trafficpurchase.cc`. | **Designated primary solution (Cloudflare)**: Enable **Always Use HTTPS**, **Automatic HTTPS Rewrites**, and **HSTS** in Cloudflare SSL/TLS Edge Certificates across `trafficpurchase.cc` and all subdomains (rolling out with `max-age=86400`, then extending to `>= 31536000` once all subdomains are verified HTTPS-only). **App defense-in-depth (implemented in PR #16)**: `proxy.ts` + `lib/https-transport.ts` enforces `308` redirects with path sanitization and emits `Strict-Transport-Security: max-age=86400` on all four DevNet and TestNet hosts once deployed. | **Tracked in Cloudflare** (App defense-in-depth merged in PR #16) |
-| **L-1** | **Low** | HTTP Response Hardening | Live TestNet responses omitted `X-Frame-Options`, `Content-Security-Policy`, `Referrer-Policy`, and `Permissions-Policy`, and exposed `x-powered-by: Next.js`. | Added `poweredByHeader: false` and `SECURITY_HEADERS` (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`) in `next.config.ts` + `lib/security-headers.ts` with regression test `lib/security-headers.test.ts`. | **Fixed in M2** |
-| **L-2** | **Low** | Server-Side Receiver Pinning & Input Bounds | Live TestNet probe showed `POST /api/purchase/transfer-context` accepted an arbitrary `receiverPartyId` and returned HTTP `502` on synchronizer mismatch; `POST /api/purchase/confirmation` also lacked receiver pinning and structured memo validation, and BFF routes lacked uniform length/count caps. | Pinned `receiverPartyId` to `pickTrafficReceiverPartyId()` on both `POST /api/purchase/transfer-context` and `POST /api/purchase/confirmation`, enforced `isTrafficPurchaseMemo()` on confirmation, enforced uniform 512-char identifier limits and a 50-item `inputHoldingCids` cap across BFF routes, and mapped mismatches to HTTP `400` with regression tests. | **Fixed in M2** |
+| **M-1** | **Medium** | Transport Security (HTTPS / HSTS) | Pre-merge probe on 2026-12-10 confirmed HTTP→HTTPS `301` redirects at Cloudflare, with `Strict-Transport-Security` (HSTS) absent before PR #16 deployed. | **Verified live (2026-12-11)**: `proxy.ts` + `lib/https-transport.ts` now emits `Strict-Transport-Security: max-age=86400` on all four DevNet and TestNet hosts alongside Cloudflare's `301` HTTPS redirects. **Optional edge upgrade (Cloudflare)**: Enable Cloudflare edge HSTS (`max-age>=31536000` with `includeSubDomains`) across `trafficpurchase.cc` once all subdomains are verified HTTPS-only. | **Mitigated live** (Edge HSTS upgrade optional) |
+| **L-1** | **Low** | HTTP Response Hardening | Pre-merge TestNet responses omitted `X-Frame-Options`, `Content-Security-Policy`, `Referrer-Policy`, and `Permissions-Policy`, and exposed `x-powered-by: Next.js`. | Added `poweredByHeader: false` and `SECURITY_HEADERS` (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`) in `next.config.ts` + `lib/security-headers.ts` with regression test `lib/security-headers.test.ts`. Verified live across DevNet and TestNet on 2026-12-11. | **Fixed & Verified Live** |
+| **L-2** | **Low** | Server-Side Receiver Pinning & Input Bounds | Pre-merge TestNet probe showed `POST /api/purchase/transfer-context` accepted an arbitrary `receiverPartyId` and returned HTTP `502` on synchronizer mismatch; `POST /api/purchase/confirmation` also lacked receiver pinning and structured memo validation, and BFF routes lacked uniform length/count caps. | Pinned `receiverPartyId` to `pickTrafficReceiverPartyId()` on both `POST /api/purchase/transfer-context` and `POST /api/purchase/confirmation`, enforced `isTrafficPurchaseMemo()` on confirmation, enforced uniform 512-char identifier limits and a 50-item `inputHoldingCids` cap across BFF routes, and mapped mismatches to HTTP `400` with regression tests. Verified live on DevNet and TestNet on 2026-12-11. | **Fixed & Verified Live** |
 | **L-3** | **Low** | Production Header Override & Approval/Wallet URL Policy | `bearerFrom()` (`lib/scan.ts`) accepted client-supplied `x-scan-token` headers in production; `isWalletUrl()` allowed cleartext `http:` in production; blocked-popup `approvalUrl` values were not validated before rendering `<a href>`. | Restricted `x-scan-token` override in `lib/scan.ts` to non-production (`NODE_ENV !== "production"`); restricted `isWalletUrl()` to `https:` in production; added `safeApprovalUrl()` across `tx-match.ts`, `DappProvider`, `PartyLayerModal`, `WalletDialog`, and `BuyWizard`, and enforced exact-origin checks in `partylayer-vala-adapter.ts` `openPopup()` alongside `@vala-wallet/dapp-sdk` `navigate()`. | **Fixed in M2** |
 | **L-4** | **Low** | Transitive Dependency Advisory | After removing unused direct dependencies (`@canton-network/wallet-sdk`, `@canton-network/core-ledger-client`, `@canton-network/core-splice-provider`, `@tanstack/react-query`), `npm audit --omit=dev` reports 1 low (`minimatch`) and 20 moderate transitive paths rooted in `uuid < 11.1.1` inside `@metamask/utils` (via `@canton-network/core-rpc-errors`), affecting only `v3/v5/v6` with caller-provided `buf`. Not reachable via app inputs. | Track upstream `@canton-network/*` releases that bump `@metamask/utils` / `uuid`. Do not run `npm audit fix --force` (would downgrade `@canton-network/dapp-sdk` to a breaking `1.7.1`). | **Accepted / Monitor upstream** |
 
@@ -167,7 +167,7 @@ All three wallets completed live Token Standard traffic purchases of **170.02947
 - [x] Stale-quote, popup-phishing, wrong-network, path-traversal, and server-secret isolation controls verified.
 - [x] In-app M2 hardening fixes (**L-1**, **L-2**, **L-3**) implemented with regression tests, and `lib/https-transport.ts` extended to cover TestNet + DevNet hosts.
 - [x] All CI / security gates green (`npm test`, `tsc --noEmit`, production `npm run build`, Playwright E2E, `gitleaks`, `CodeQL`, GPG `signed-commits`).
-- [ ] **Post-merge Cloudflare operational verification**: Confirm Cloudflare edge HSTS (`Strict-Transport-Security`) is active on `testnet.trafficpurchase.cc`, `app-testnet.trafficpurchase.cc`, `devnet.trafficpurchase.cc`, and `app-devnet.trafficpurchase.cc` to close **M-1**.
+- [x] **Post-deploy live verification (2026-12-11)**: Confirmed `Strict-Transport-Security: max-age=86400`, `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, removal of `x-powered-by`, and `HTTP 400` receiver/synchronizer pinning on `devnet.trafficpurchase.cc`, `app-devnet.trafficpurchase.cc`, `testnet.trafficpurchase.cc`, and `app-testnet.trafficpurchase.cc`. (Extending HSTS to `max-age>=31536000` at Cloudflare Edge remains an optional follow-up for MainNet M3.)
 
 ---
 
