@@ -18,4 +18,5 @@ docs/*
 !docs/test-cases.md
 !docs/threat-model.md
 !docs/security-check-m2.md
+!docs/wallet-compatibility-matrix.md
 .gstack/

@@ -51,6 +51,9 @@ docker run --rm -p 3000:3000 --env-file .env.local traffic-purchase-app
 
 ## Docs
 
+- [Live DevNet instance](https://devnet.trafficpurchase.cc/) ([purchase flow](https://app-devnet.trafficpurchase.cc/buy))
+- [docs/wallet-compatibility-matrix.md](docs/wallet-compatibility-matrix.md) — M2 three-wallet verification proofs and PartyLayer / CIP-0103 wallet support matrix
+- [docs/security-check-m2.md](docs/security-check-m2.md) — M2 internal security assessment and live post-deploy verification
 - [docs/test-cases.md](docs/test-cases.md) — unit, API route, and Playwright E2E test catalog
 - [docs/threat-model.md](docs/threat-model.md) — threat model and controls
 - [SECURITY.md](SECURITY.md) — how to report a vulnerability

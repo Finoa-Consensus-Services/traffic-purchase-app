@@ -6,8 +6,8 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 | Suite | Command | Runner | Files | Test Cases | Runs in CI |
 | --- | --- | --- | ---: | ---: | --- |
-| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 63 | 226 | Yes (every push / PR) |
-| Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 36 | Yes (every push / PR) |
+| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 69 | 275 | Yes (every push / PR) |
+| Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 44 | Yes (every push / PR) |
 
 ---
 
@@ -142,7 +142,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 6. Browser E2E Tests (`e2e/buy.spec.ts` — 36 cases)
+## 6. Browser E2E Tests (`e2e/buy.spec.ts` — 44 cases)
 
 Runs against the local Next.js app (`http://localhost:3107/buy`) with `APP_NETWORK=devnet`, using a mocked CIP-0103 browser extension wallet (`e2e/wallet.ts`) and mocked `/api/**` routes (`e2e/network.ts`). Devnet opens PartyLayer first. The current wallet list stays under **Other connection methods**.
 
@@ -184,3 +184,11 @@ Runs against the local Next.js app (`http://localhost:3107/buy`) with `APP_NETWO
 | 34 | Unknown submission reconciles safely | An ambiguous post-submit error stays on Processing with **Check status** and no resubmit action; ledger reconciliation completes it without sending a second wallet request. |
 | 35 | PartyLayer connection refusal shows its phase | A wallet backend returning `isConnected: false` leaves the account disconnected and displays a sanitized **Wallet connection failed** diagnostic beside PartyLayer's error. |
 | 36 | Saved validator stays, and can be renamed, reused, and removed | Finding a validator shows Allowance and Available on one line, omits Purchased, and shows the participant id only once. Saving it keeps the name after reload. Renaming it, choosing it, and removing it runs Find from the saved id and leaves the address book empty after another reload. |
+| 37 | Header actions and progress rail keep navigation explicit and safe | Home link targets `https://devnet.trafficpurchase.cc/`, completed steps remain clickable backward without clearing state, and future steps stay disabled. |
+| 38 | Selected validator stage fits a laptop viewport without scrolling | At `1512x820` with a production-length Canton validator ID, the selected validator card fits without vertical document scroll. |
+| 39 | Other connection methods disclosure grows downward without jumping | Expanding **Other connection methods** grows the dialog smoothly downward while keeping the dialog header edge steady. |
+| 40 | Tall connection list eases up just enough to stay on screen | When expanded methods exceed bottom viewport room, the dialog shifts up only as far as needed to remain within viewport margins. |
+| 41 | Wallet dialog stays stable across clamping, idle ticks, collapse, and resize | Opening the add-wallet form, quote ticks, collapsing the disclosure, and resizing the viewport keep the dialog clamped and centered without layout jumps. |
+| 42 | Switching wallets disconnects before PartyLayer reconnects | Clicking **Switch wallet** clears the active session cleanly before opening PartyLayer for the next connection. |
+| 43 | Wallet picker hides review errors until it closes | Opening the wallet connect flow from Review suppresses stale review errors until the picker finishes. |
+| 44 | Dropped wallet on Review stays inside the card | Losing a wallet connection on Review keeps the user on the Review card with recovery actions rather than discarding the purchase context. |
