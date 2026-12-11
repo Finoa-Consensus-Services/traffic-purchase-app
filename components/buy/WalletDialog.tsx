@@ -179,23 +179,24 @@ export function WalletDialog({
 
   const preview = localPreviewWalletEnabled();
   const showAddForm = wallets.length === 0 || adding;
+  const previewButton = preview ? (
+    <button
+      type="button"
+      className={secondaryButton}
+      disabled={busy || !ready}
+      onClick={() => handleConnect(LOCAL_PREVIEW_WALLET_ID)}
+    >
+      <span className="grid min-w-0 text-left">
+        <span>Local wallet</span>
+        <span className="truncate text-xs font-medium text-ink-muted">Preview only. Not a real wallet.</span>
+      </span>
+    </button>
+  ) : null;
 
   const title = showChooser ? "Connect wallet" : "Wallet";
   const legacyChooser = (
     <>
-      {preview ? (
-        <button
-          type="button"
-          className={secondaryButton}
-          disabled={busy || !ready}
-          onClick={() => handleConnect(LOCAL_PREVIEW_WALLET_ID)}
-        >
-          <span className="grid min-w-0 text-left">
-            <span>Local wallet</span>
-            <span className="truncate text-xs font-medium text-ink-muted">Preview only. Not a real wallet.</span>
-          </span>
-        </button>
-      ) : null}
+      {partyLayerEnabled ? null : previewButton}
       {wallets.length === 0 && !preview ? (
         <p className="text-sm text-ink-muted">No saved wallets yet. Add one with its API URL.</p>
       ) : wallets.length > 0 ? (
@@ -351,6 +352,7 @@ export function WalletDialog({
                 >
                   Connect Wallet
                 </button>
+                {previewButton}
                 <details ref={detailsRef} open={expanded}>
                   <summary
                     className="flex h-12 cursor-pointer list-none items-center justify-center rounded-full border border-line bg-surface px-5 text-sm font-bold tracking-tight text-primary"

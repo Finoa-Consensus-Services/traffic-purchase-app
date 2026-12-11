@@ -2,7 +2,7 @@ import type { Page, Route } from "@playwright/test";
 
 export const DOMAIN_ID = "global-domain::1220abcd";
 export const SECOND_DOMAIN_ID = "global-domain::1220efgh";
-const PARTY_ID = "alice::1220abcd1234ef";
+export const PARTY_ID = "alice::1220abcd1234ef";
 export const MEMBER_ID = "PAR::validator-north-01";
 export const SECOND_MEMBER_ID = "PAR::validator-south-02";
 export const UPDATE_ID =

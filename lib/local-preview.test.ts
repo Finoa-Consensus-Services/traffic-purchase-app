@@ -1,6 +1,44 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { isWalletUrl, safeApprovalUrl } from "./local-preview";
+import { afterEach, test } from "node:test";
+import {
+  LOCAL_PREVIEW_CC,
+  LOCAL_PREVIEW_PARTY_ID,
+  isWalletUrl,
+  localPreviewCc,
+  localPreviewPartyId,
+  safeApprovalUrl,
+} from "./local-preview";
+
+const originalCc = process.env.NEXT_PUBLIC_LOCAL_PREVIEW_CC;
+const originalParty = process.env.NEXT_PUBLIC_LOCAL_PREVIEW_PARTY_ID;
+
+afterEach(() => {
+  if (originalCc === undefined) delete process.env.NEXT_PUBLIC_LOCAL_PREVIEW_CC;
+  else process.env.NEXT_PUBLIC_LOCAL_PREVIEW_CC = originalCc;
+  if (originalParty === undefined) delete process.env.NEXT_PUBLIC_LOCAL_PREVIEW_PARTY_ID;
+  else process.env.NEXT_PUBLIC_LOCAL_PREVIEW_PARTY_ID = originalParty;
+});
+
+test("local preview balance and party id stay on the defaults unless overridden", () => {
+  delete process.env.NEXT_PUBLIC_LOCAL_PREVIEW_CC;
+  delete process.env.NEXT_PUBLIC_LOCAL_PREVIEW_PARTY_ID;
+  assert.equal(localPreviewCc(), LOCAL_PREVIEW_CC);
+  assert.equal(localPreviewPartyId(), LOCAL_PREVIEW_PARTY_ID);
+
+  process.env.NEXT_PUBLIC_LOCAL_PREVIEW_CC = "1";
+  assert.equal(localPreviewCc(), 1);
+  process.env.NEXT_PUBLIC_LOCAL_PREVIEW_CC = "nope";
+  assert.equal(localPreviewCc(), LOCAL_PREVIEW_CC);
+
+  process.env.NEXT_PUBLIC_LOCAL_PREVIEW_PARTY_ID =
+    "lunar::1220ded319589781410ece54e46a37a78eb6877606a9f20d0a6e3343f7abba5f422b";
+  assert.equal(
+    localPreviewPartyId(),
+    "lunar::1220ded319589781410ece54e46a37a78eb6877606a9f20d0a6e3343f7abba5f422b",
+  );
+  process.env.NEXT_PUBLIC_LOCAL_PREVIEW_PARTY_ID = "not-a-party";
+  assert.equal(localPreviewPartyId(), LOCAL_PREVIEW_PARTY_ID);
+});
 
 test("a wallet address must be an http(s) URL, and HTTPS-only in production", () => {
   assert.equal(isWalletUrl("https://dev.vala-wallet.cc/api/dapp/v1"), true);

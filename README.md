@@ -25,6 +25,8 @@ make run     # builds and starts on PORT (defaults to 3000)
 
 Set `SCAN_BASE_URL` in `.env.local` (include `/api/scan`). Public Scan hosts usually use IP allowlisting and require no token.
 
+`TRANSAK_ENV`, `TRANSAK_API_KEY`, and `TRANSAK_API_SECRET` turn on the CC top-up. Leave them unset to keep the shortfall message with no card button. Use `STAGING` until production KYB. The secret stays on the server. Staging completes a dummy order and does not deliver Canton Coin, including on DevNet. `UI_FIXTURES=1` serves sample quotes and the local preview wallet outside production. When the Transak keys are set, Add CC still opens the real widget. The fixture page is used only when those keys are absent.
+
 ## Testing
 
 ```bash
@@ -39,6 +41,8 @@ npm run gitleaks    # secret scan (requires gitleaks 8.30+ CLI)
 ## Purchase minimum & quote validity
 
 The buy form enforces a minimum of **200,000 bytes** (or higher if Scan's `minTopupAmount` increases) — `$12.00` at `$60/MB`. Because Token Standard transfers price CC against the active mining round, the app tracks the round tick end (`opensAt + tickDuration`), warns under 60 seconds, pauses buying during the final 10 seconds before a price update, and re-quotes on Review and Confirm.
+
+The Traffic step can top up CC when the connected wallet is short. Transak delivers CC to that party. The calculator, countdown, and traffic signature are unchanged, and the card payment does not buy traffic.
 
 ## Deploy
 

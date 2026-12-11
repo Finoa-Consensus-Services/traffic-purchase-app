@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   DOMAIN_ID,
   MEMBER_ID,
+  PARTY_ID,
   SECOND_DOMAIN_ID,
   SECOND_MEMBER_ID,
   SUBMISSION_UUID,
@@ -1032,6 +1033,73 @@ test("a short balance blocks review and names the shortfall", async ({ page }) =
   await connectWallet(page);
   await expect(main(page).getByText("Need 599.00 CC more.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Review" })).toBeDisabled();
+});
+
+test("a short balance can top up CC without changing the traffic quote", async ({ page }) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)], {
+    decision: "approve",
+    balanceCc: 1,
+  });
+  await page.route("**/api/onramp/transak/session", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: { enabled: true } });
+      return;
+    }
+    const body = route.request().postDataJSON() as { partyId?: string; ccAmount?: number };
+    expect(body.partyId).toBe(PARTY_ID);
+    expect(body.ccAmount).toBeCloseTo(599, 2);
+    await route.fulfill({
+      json: {
+        ok: true,
+        widgetUrl: "https://global-stg.transak.com/e2e-stub?sessionId=test",
+      },
+    });
+  });
+  await page.route("https://global-stg.transak.com/**", async (route) => {
+    await route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html><body>
+        <button id="paid" type="button">Mark paid</button>
+        <script>
+          document.getElementById("paid").addEventListener("click", () => {
+            parent.postMessage({ event_id: "TRANSAK_ORDER_SUCCESSFUL", data: { id: "e2e" } }, "*");
+          });
+        </script>
+      </body></html>`,
+    });
+  });
+  await quoteOneMegabyte(page);
+  const countdown = main(page).locator("[data-quote-state]").first();
+  await expect(countdown).toBeVisible();
+  const quoteState = await countdown.getAttribute("data-quote-state");
+  await connectWallet(page);
+  await expect(main(page).getByText(/Add CC with a card/)).toBeVisible();
+  await page.getByRole("button", { name: "Add CC" }).click();
+  const frame = page.locator("iframe[title='Transak']");
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveAttribute("allow", "camera;microphone;payment");
+  await expect(frame).toBeInViewport({ ratio: 0.5 });
+
+  await page.evaluate(() => {
+    window.postMessage(
+      { event_id: "TRANSAK_ORDER_SUCCESSFUL", data: { id: "foreign" } },
+      "*",
+    );
+  });
+  await expect(page.locator("[data-topup-phase='frame']")).toBeVisible();
+  await expect(page.getByText("CC is on the way.")).toHaveCount(0);
+
+  await page.evaluate(() => {
+    const view = window as Window & { __playwrightWallet?: { balanceCc: number } };
+    if (view.__playwrightWallet) view.__playwrightWallet.balanceCc = 10_000;
+  });
+  await frame.contentFrame().getByRole("button", { name: "Mark paid" }).click();
+  await expect(page.getByText("CC arrived.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review" })).toBeEnabled();
+  await expect(page.getByLabel("Traffic in bytes")).toHaveValue("1,000,000");
+  await expect(main(page).getByText("600.00 CC", { exact: true })).toBeVisible();
+  await expect(countdown).toHaveAttribute("data-quote-state", quoteState ?? "ready");
+  await expect(page.getByText("Need 599.00 CC more.")).toHaveCount(0);
 });
 
 test("an unknown validator stays on the target step", async ({ page }) => {

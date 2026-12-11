@@ -37,6 +37,7 @@ import { PathMenu } from "@/components/buy/PathMenu";
 import { CC_RATE_NOTE, EstimateTag, PriceEstimateInfo } from "@/components/buy/PriceEstimateInfo";
 import { AnimatedCc } from "@/components/buy/AnimatedCc";
 import { QuoteCountdown } from "@/components/buy/QuoteCountdown";
+import { TopUpPanel } from "@/components/buy/TopUpPanel";
 import { SavedValidatorList } from "@/components/buy/SavedValidatorList";
 import { WalletDialog } from "@/components/buy/WalletDialog";
 import { lighthousePartyUrl, lighthouseTransactionUrl } from "@/lib/lighthouse";
@@ -236,6 +237,7 @@ export function BuyWizard() {
   const confirmAfterAssert = useRef(false);
   const [priceAssertion, setPriceAssertion] = useState<{ ok: boolean } | null>(null);
   const [priceRefresh, setPriceRefresh] = useState(0);
+  const [keepTopUp, setKeepTopUp] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -272,6 +274,10 @@ export function BuyWizard() {
     const id = window.setInterval(() => setNowLocalMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    if (step !== "quote") setKeepTopUp(false);
+  }, [step]);
 
   useEffect(() => {
     setSaveLabel(selectedMemberId ? validatorName(selectedMemberId) : "");
@@ -1225,10 +1231,13 @@ export function BuyWizard() {
                   )}
                 </div>
               ) : null}
-              {shortfall > 0 ? (
-                <p className="rounded-md bg-accent-soft p-4 font-bold text-primary">
-                  Need {formatCc(shortfall)} more. Add CC in your wallet, then come back. This app does not take a card payment.
-                </p>
+              {shortfall > 0 || keepTopUp ? (
+                <TopUpPanel
+                  shortfall={Math.max(0, shortfall)}
+                  partyId={partyId}
+                  refreshBalance={purchase.refreshBalance}
+                  onPinnedChange={setKeepTopUp}
+                />
               ) : null}
               {networkDisconnected ? (
                 <p className="text-sm text-danger">

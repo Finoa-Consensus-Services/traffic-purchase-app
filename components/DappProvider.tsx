@@ -42,8 +42,8 @@ import {
 } from "@/lib/dapp/saved-wallets";
 import { installPopupCapture } from "@/lib/dapp/popup-capture";
 import {
-  LOCAL_PREVIEW_CC,
-  LOCAL_PREVIEW_PARTY_ID,
+  localPreviewCc,
+  localPreviewPartyId,
   LOCAL_PREVIEW_WALLET_ID,
   isWalletUrl,
   localPreviewWalletEnabled,
@@ -392,18 +392,20 @@ export function DappProvider({
         ownerRef.current = "preview";
         externalProviderRef.current = null;
         const connection = { isConnected: true, isNetworkConnected: true };
+        const partyId = localPreviewPartyId();
+        const fingerprint = partyId.split("::")[1] ?? "";
         setError(null);
         setApprovalUrl(null);
-        setPreviewCc(LOCAL_PREVIEW_CC);
+        setPreviewCc(localPreviewCc());
         setConnection(connection);
         setAccounts([
           {
             primary: true,
-            partyId: LOCAL_PREVIEW_PARTY_ID,
+            partyId,
             status: "allocated",
-            hint: "local",
+            hint: partyId.split("::")[0] || "local",
             publicKey: "local-preview",
-            namespace: "1220abcdpreview",
+            namespace: fingerprint,
             networkId: "global-domain::local-ui",
             signingProviderId: "local",
           },
@@ -412,7 +414,7 @@ export function DappProvider({
           provider: { id: LOCAL_PREVIEW_WALLET_ID, providerType: "remote", url: "http://localhost/fixture" },
           connection,
           network: { networkId: "global-domain::local-ui" },
-          session: { userId: LOCAL_PREVIEW_PARTY_ID, accessToken: "local-preview" },
+          session: { userId: partyId, accessToken: "local-preview" },
         });
         return { connected: true };
       }

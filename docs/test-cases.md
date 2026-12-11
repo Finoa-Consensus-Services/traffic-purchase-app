@@ -7,7 +7,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | Suite | Command | Runner | Files | Test Cases | Runs in CI |
 | --- | --- | --- | ---: | ---: | --- |
 | Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 63 | 226 | Yes (every push / PR) |
-| Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 36 | Yes (every push / PR) |
+| Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 37 | Yes (every push / PR) |
 
 ---
 
@@ -56,6 +56,13 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | `local-preview` | `isWalletUrl` accepts `https://` URLs (and `http://` only outside production) and rejects `javascript:`, `data:`, `ftp:`, non-URL strings, and empty strings; `safeApprovalUrl` enforces HTTPS in production and blocks `about:blank` and unsafe schemes. |
 | `ui-error-name` | Extracts short error names from JSON `{ "error": "Name: detail" }` bodies, handles plain Scan dumps (`"Scan 502 on ..."`), returns `"ScanError"` on empty dumps, and preserves plain messages. |
 | `normalize-member-id` | Prefixes bare participant IDs with `PAR::`, leaves `PAR::` and `MED::` unchanged, and distinguishes member prefixes from party IDs. |
+
+### Transak widget trust (`lib/transak-widget.test.ts` — 2 cases)
+
+| Test Case | Expected Result |
+| --- | --- |
+| Allowed widget URL | HTTPS `global-stg.transak.com` and `global.transak.com` are allowed. So is this app's `/onramp-fixture`. Any other origin, or Transak over HTTP, is refused. |
+| Trusted event | A message is trusted only when its origin is the origin of the widget URL that was embedded. A page-origin message, a different Transak host, and an unlisted host are ignored. |
 
 ### Validator address book (`lib/validator/address-book.test.ts` — 10 cases)
 
@@ -118,13 +125,14 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 4. Unit Tests — Server Auth, Confirmation & Local Fixtures (`lib/server/*.test.ts` — 13 cases)
+## 4. Unit Tests — Server Auth, Confirmation & Local Fixtures (`lib/server/*.test.ts` — 18 cases)
 
 | File | Scenarios Covered | Expected Result |
 | --- | --- | --- |
 | `registry-auth.test.ts` (7) | Static `REGISTRY_BEARER_TOKEN`, Keycloak `client_credentials` token fetch + in-memory cache reuse, public Scan needing no bearer, scan-proxy requiring auth (503 when unset), `SCAN_BEARER_TOKEN` fallback without duplicating `Bearer `, `REGISTRY_REQUIRE_AUTH` (`true`/`false`) overrides, Keycloak error mapping (`401`, `500 -> 502`, non-JSON, missing `access_token`). | Returns the right `Authorization` header strictly on server-side rules and reuses a Keycloak token until 60 seconds before expiry (`REFRESH_SKEW_MS`). |
 | `loop-data-confirmation.test.ts` (4) | Sender/receiver/amount/memo correlation, accepting a different input coin for that same transfer, rejecting a different memo or amount, and Devnet/configured Loop Data base URLs. | Uses the accepted transaction only when it is the transfer reviewed by the user. |
 | `ui-fixtures.test.ts` (2) | `uiFixturesEnabled` gate (`UI_FIXTURES=1` allowed only when `NODE_ENV !== "production"`), `fixtureLookup` preserving `PAR::`/`MED::` IDs and defaulting party queries to `PAR::local-preview`. | Prevents mock fixtures from ever activating in production builds. |
+| `transak.test.ts` (5) | Party id and CC amount bounds, staging by default, a locked CC/Canton widget session, token reuse until 60 seconds before expiry, production hosts, and token or widget failures that do not echo the API secret. | The browser receives a Transak widget URL for the connected party. The API secret stays on the token request. |
 
 ---
 
@@ -139,10 +147,11 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | `POST /api/purchase/confirmation` (2) | Rejecting an incomplete transfer and returning the Loop Data update id for an exact match. | Never marks Processing complete from a loosely related transaction. |
 | `GET /api/quote` (2) | Returning local fixture quote when `UI_FIXTURES=1`, including `quotedAt`, `validUntil`, and the local round contract; propagating upstream `ScanError` status (`401`) with `proxy` flag. | Returns a timed quote schema or upstream error status. |
 | `GET /api/pricing` (1) | Mapping upstream Scan `503` failures into `{ ok: false, proxy: false }` with status `503`. | Preserves upstream HTTP failure status. |
+| `GET` and `POST /api/onramp/transak/session` (5) | Disabled when unconfigured, `400` for a bad party id, CC amount, or JSON body, a local `/onramp-fixture` URL when `UI_FIXTURES=1` and no Transak keys are set, the real staging widget URL when keys are set even with fixtures on, and `503` when that fixture flag is set in production or the secret is missing. | The route never returns a widget URL without a valid party and amount. Fixtures do not replace a configured Transak session. |
 
 ---
 
-## 6. Browser E2E Tests (`e2e/buy.spec.ts` — 36 cases)
+## 6. Browser E2E Tests (`e2e/buy.spec.ts` — 37 cases)
 
 Runs against the local Next.js app (`http://localhost:3107/buy`) with `APP_NETWORK=devnet`, using a mocked CIP-0103 browser extension wallet (`e2e/wallet.ts`) and mocked `/api/**` routes (`e2e/network.ts`). Devnet opens PartyLayer first. The current wallet list stays under **Other connection methods**.
 
@@ -165,22 +174,23 @@ Runs against the local Next.js app (`http://localhost:3107/buy`) with `APP_NETWO
 | 15 | Under-minimum entry stays unchanged and blocks Review | Typing `1,000` bytes keeps that value, shows `Minimum is 200,000 bytes.`, and disables **Review**; clearing the input keeps **Review** disabled. |
 | 16 | Two validators require a choice before continue | Multi-validator party lookup shows choice prompt and disables **Continue** until a radio option is selected. |
 | 17 | Short balance blocks review and names the shortfall | Wallet with `1 CC` on a `600 CC` quote shows `Need 599.00 CC more.` and disables **Review**. |
-| 18 | Unknown validator stays on target step | Empty lookup displays `No validator found.` and keeps **Continue** disabled. |
-| 19 | Token-standard purchase submits `TransferFactory_Transfer` | Review hides the Token Standard transfer-factory ready sentence. Submits `TransferFactory_Transfer` with `cid-amulet-playwright`, raw `synchronizer-id=` memo (no `%3A`), `splice_traffic-manager` receiver, and no `AmuletRules_BuyMemberTraffic`, reaching **Traffic credited**. |
-| 20 | Token-standard purchase completes when the wallet callback hangs | A wallet that submits but never answers `prepareExecuteAndWait` still reaches **Traffic credited** after Loop Data confirms the reviewed sender, receiver, amount, and memo. |
-| 21 | Validator with no traffic left cannot continue | Member with `availableBytes: 0` shows `This validator has no traffic left to submit.` and disables **Continue**. |
-| 22 | Price estimates explain Canton's protocol CC/USD rate on hover and click | On Amount and Review, the CC-price icon explains the 10-second pause, and `est.` tooltips reveal Canton's protocol CC/USD rate note on hover and stay open when toggled by click, closing on Escape. |
-| 23 | Submission UUID resolves to ledger update ID on receipt | Wallet returning a submission UUID triggers `/v2/commands/completions`; receipt shows the resolved `1220...` Lighthouse link and hides the raw UUID. |
-| 24 | USD and CC amount modes convert to traffic and carry through to review | Switching between `USD` (`$60 -> 1 MB`) and `CC` (`600.00 -> 1200 -> 2 MB`) carries `1,200.00 CC` and `2 MB` / `2,000,000 bytes` into Review. |
-| 25 | Confirm requires both Terms and Jurisdiction checkboxes | **Confirm in wallet** stays disabled with 0 or 1 checkbox checked and enables only when both are checked. |
-| 26 | Review blocks confirm when refreshed quote fails | When `/api/quote` fails (`502`) on confirm, displays `Upstream Scan unavailable`, stays on Review, and disables **Confirm in wallet**. |
-| 27 | Switching network clears previous validator lookup | Selecting a second domain in **Network** clears prior validator results and disables **Continue**. |
-| 28 | Disconnected wallet network shows warning and blocks confirm | Wallet with `isNetworkConnected: false` shows `Wallet is not connected to a Canton network (synchronizer offline).` and keeps **Confirm in wallet** disabled. |
-| 29 | Added wallet persists and can be removed | A wallet added under **Other connection methods** is still listed after reload, shows a **Remove** control, and stays gone after that control is used and the page reloads. Discovered extension wallets have no remove control. |
-| 30 | Lookup errors show cleaned Scan error name | Raw Scan `400` path/JSON error renders concisely as `Could not decode member ID` and keeps **Continue** disabled. |
-| 31 | Balance read can recover | A temporary Ledger API failure exposes **Retry balance**; retry restores the balance and keeps the entered traffic amount. |
-| 32 | Context and path reads can recover | Temporary purchase-context and path-status failures expose separate retry actions and preserve the review input. |
-| 33 | Transfer context can recover | A pre-submit transfer-context failure returns to a retryable state; the same reviewed purchase succeeds after the API recovers. |
-| 34 | Unknown submission reconciles safely | An ambiguous post-submit error stays on Processing with **Check status** and no resubmit action; ledger reconciliation completes it without sending a second wallet request. |
-| 35 | PartyLayer connection refusal shows its phase | A wallet backend returning `isConnected: false` leaves the account disconnected and displays a sanitized **Wallet connection failed** diagnostic beside PartyLayer's error. |
-| 36 | Saved validator stays, and can be renamed, reused, and removed | Finding a validator shows Allowance and Available on one line, omits Purchased, and shows the participant id only once. Saving it keeps the name after reload. Renaming it, choosing it, and removing it runs Find from the saved id and leaves the address book empty after another reload. |
+| 18 | Short balance can top up CC without changing the traffic quote | **Add CC** opens a Transak frame. A `TRANSAK_ORDER_SUCCESSFUL` message from the page origin is ignored. After the stub frame reports success and the wallet balance covers the quote, the panel shows **CC arrived**, **Review** enables, and the traffic quote stays `1,000,000` bytes / `600.00 CC`. |
+| 19 | Unknown validator stays on target step | Empty lookup displays `No validator found.` and keeps **Continue** disabled. |
+| 20 | Token-standard purchase submits `TransferFactory_Transfer` | Review hides the Token Standard transfer-factory ready sentence. Submits `TransferFactory_Transfer` with `cid-amulet-playwright`, raw `synchronizer-id=` memo (no `%3A`), `splice_traffic-manager` receiver, and no `AmuletRules_BuyMemberTraffic`, reaching **Traffic credited**. |
+| 21 | Token-standard purchase completes when the wallet callback hangs | A wallet that submits but never answers `prepareExecuteAndWait` still reaches **Traffic credited** after Loop Data confirms the reviewed sender, receiver, amount, and memo. |
+| 22 | Validator with no traffic left cannot continue | Member with `availableBytes: 0` shows `This validator has no traffic left to submit.` and disables **Continue**. |
+| 23 | Price estimates explain Canton's protocol CC/USD rate on hover and click | On Amount and Review, the CC-price icon explains the 10-second pause, and `est.` tooltips reveal Canton's protocol CC/USD rate note on hover and stay open when toggled by click, closing on Escape. |
+| 24 | Submission UUID resolves to ledger update ID on receipt | Wallet returning a submission UUID triggers `/v2/commands/completions`; receipt shows the resolved `1220...` Lighthouse link and hides the raw UUID. |
+| 25 | USD and CC amount modes convert to traffic and carry through to review | Switching between `USD` (`$60 -> 1 MB`) and `CC` (`600.00 -> 1200 -> 2 MB`) carries `1,200.00 CC` and `2 MB` / `2,000,000 bytes` into Review. |
+| 26 | Confirm requires both Terms and Jurisdiction checkboxes | **Confirm in wallet** stays disabled with 0 or 1 checkbox checked and enables only when both are checked. |
+| 27 | Review blocks confirm when refreshed quote fails | When `/api/quote` fails (`502`) on confirm, displays `Upstream Scan unavailable`, stays on Review, and disables **Confirm in wallet**. |
+| 28 | Switching network clears previous validator lookup | Selecting a second domain in **Network** clears prior validator results and disables **Continue**. |
+| 29 | Disconnected wallet network shows warning and blocks confirm | Wallet with `isNetworkConnected: false` shows `Wallet is not connected to a Canton network (synchronizer offline).` and keeps **Confirm in wallet** disabled. |
+| 30 | Added wallet persists and can be removed | A wallet added under **Other connection methods** is still listed after reload, shows a **Remove** control, and stays gone after that control is used and the page reloads. Discovered extension wallets have no remove control. |
+| 31 | Lookup errors show cleaned Scan error name | Raw Scan `400` path/JSON error renders concisely as `Could not decode member ID` and keeps **Continue** disabled. |
+| 32 | Balance read can recover | A temporary Ledger API failure exposes **Retry balance**; retry restores the balance and keeps the entered traffic amount. |
+| 33 | Context and path reads can recover | Temporary purchase-context and path-status failures expose separate retry actions and preserve the review input. |
+| 34 | Transfer context can recover | A pre-submit transfer-context failure returns to a retryable state; the same reviewed purchase succeeds after the API recovers. |
+| 35 | Unknown submission reconciles safely | An ambiguous post-submit error stays on Processing with **Check status** and no resubmit action; ledger reconciliation completes it without sending a second wallet request. |
+| 36 | PartyLayer connection refusal shows its phase | A wallet backend returning `isConnected: false` leaves the account disconnected and displays a sanitized **Wallet connection failed** diagnostic beside PartyLayer's error. |
+| 37 | Saved validator stays, and can be renamed, reused, and removed | Finding a validator shows Allowance and Available on one line, omits Purchased, and shows the participant id only once. Saving it keeps the name after reload. Renaming it, choosing it, and removing it runs Find from the saved id and leaves the address book empty after another reload. |
