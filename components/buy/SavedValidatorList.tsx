@@ -5,7 +5,7 @@ import { useSmoothSize } from "@/components/buy/useSmoothSize";
 import type { SavedValidator } from "@/lib/validator/address-book";
 
 const secondaryButton =
-  "inline-flex h-12 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-surface-elevated px-5 text-sm font-bold tracking-tight text-ink transition-colors hover:border-white/30 hover:bg-[#2c2c28] disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink";
+  "inline-flex h-12 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-surface-elevated px-5 text-sm font-semibold tracking-tight text-ink transition-all duration-150 hover:border-white/25 hover:bg-[#1e293b] active:scale-[0.98] disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink disabled:active:scale-100";
 
 function shortParty(account: string) {
   const value = account.trim();
@@ -66,7 +66,7 @@ export function SavedValidatorList({
     <aside className={className} aria-labelledby="saved-validators-label">
       <div
         ref={cardRef}
-        className="flex max-h-[calc(100dvh-8rem)] flex-col gap-3 overflow-hidden rounded-xl border border-white/10 bg-surface p-4 panel-shadow"
+        className="flex max-h-[calc(100dvh-8rem)] flex-col gap-3 overflow-hidden rounded-xl border border-white/[0.09] bg-surface p-4 panel-shadow"
       >
         <h2 id="saved-validators-label" className="shrink-0 text-base font-bold tracking-tight text-primary">
           Saved validators
@@ -140,13 +140,13 @@ export function SavedValidatorList({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center rounded-full border border-white/12 bg-surface-sunken px-4 py-2 text-left text-sm tracking-tight text-ink transition-colors hover:border-accent/50 hover:bg-surface-elevated disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink"
+                      className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center rounded-full border border-white/[0.09] bg-surface-sunken px-4 py-2 text-left text-sm tracking-tight text-ink transition-all duration-150 hover:border-accent/45 hover:bg-surface-elevated disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink"
                       title={entry.memberId}
                       disabled={disabled}
                       onClick={() => onUse(entry.memberId)}
                     >
                       <span className="grid min-w-0 text-left">
-                        <span className="truncate font-bold">{entry.label}</span>
+                        <span className="truncate font-semibold">{entry.label}</span>
                         <span className="truncate font-mono text-xs font-medium text-ink-muted">
                           {shortParty(entry.memberId)}
                         </span>
@@ -154,7 +154,7 @@ export function SavedValidatorList({
                     </button>
                     <button
                       type="button"
-                      className="inline-flex h-12 shrink-0 cursor-pointer items-center justify-center rounded-full px-2 text-sm font-bold text-ink-muted transition-colors hover:text-accent"
+                      className="inline-flex h-12 shrink-0 cursor-pointer items-center justify-center rounded-full px-2 text-sm font-semibold text-ink-muted transition-colors duration-150 hover:text-accent-light"
                       aria-label={`Edit ${entry.label}`}
                       disabled={disabled}
                       onClick={() => startEdit(entry)}

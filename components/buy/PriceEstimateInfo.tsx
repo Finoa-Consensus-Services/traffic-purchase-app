@@ -146,7 +146,7 @@ export const PriceEstimateInfo = ({
         onClick={handleClick}
         onKeyDown={handleKeyDown}
         onFocus={handleFocus}
-        className="inline-flex size-5 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-elevated hover:text-accent focus-visible:text-accent"
+        className="inline-flex size-5 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-surface-elevated hover:text-accent-light focus-visible:text-accent-light"
       >
         <svg
           className="size-3.5 shrink-0"
@@ -172,7 +172,7 @@ export const PriceEstimateInfo = ({
           style={shiftX !== 0 ? { transform: `translateX(${shiftX}px)` } : undefined}
           className={`absolute top-full ${alignClass} z-40 w-[min(17.5rem,calc(100vw-1.5rem))] pt-2`}
         >
-          <span className="block rounded-md border border-white/15 bg-[#1c1c19] p-3 text-left text-xs leading-relaxed font-medium tracking-normal break-normal whitespace-normal text-ink bar-shadow">
+          <span className="popover-in block rounded-md border border-white/12 bg-[#131b2b]/95 p-3 text-left text-xs leading-relaxed font-medium tracking-normal break-normal whitespace-normal text-ink backdrop-blur-xl bar-shadow">
             {note}
           </span>
         </span>

@@ -15,11 +15,11 @@ const PartyLayerModal = dynamic(
 );
 
 const primaryButton =
-  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-accent px-5 text-sm font-bold tracking-tight text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink";
+  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-accent px-5 text-sm font-semibold tracking-tight text-accent-ink btn-primary-shadow transition-colors duration-150 hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink disabled:shadow-none";
 const secondaryButton =
-  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full border border-white/15 bg-surface-elevated px-5 text-sm font-bold tracking-tight text-ink transition-colors hover:border-white/30 hover:bg-[#2c2c28] disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink";
+  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full border border-white/12 bg-surface-elevated px-5 text-sm font-semibold tracking-tight text-ink transition-colors duration-150 hover:border-white/25 hover:bg-[#1e293b] disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink";
 const ghostButton =
-  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full px-5 text-sm font-bold tracking-tight text-ink-muted transition-colors hover:text-ink";
+  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full px-5 text-sm font-semibold tracking-tight text-ink-muted transition-colors duration-150 hover:text-ink";
 
 export function WalletDialog({
   open,
@@ -204,7 +204,7 @@ export function WalletDialog({
             <li key={wallet.id} className="relative">
               <button
                 type="button"
-                className={`flex min-h-12 w-full cursor-pointer items-center rounded-full border border-white/12 bg-surface-elevated py-2 text-left text-sm font-bold tracking-tight text-ink transition-colors hover:border-accent/50 hover:bg-[#2c2c28] disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink ${wallet.removable ? "pr-12 pl-5" : "px-5"}`}
+                className={`flex min-h-12 w-full cursor-pointer items-center rounded-full border border-white/[0.1] bg-surface-elevated py-2 text-left text-sm font-semibold tracking-tight text-ink transition-colors duration-150 hover:border-accent/50 hover:bg-[#1e293b] disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink ${wallet.removable ? "pr-12 pl-5" : "px-5"}`}
                 disabled={busy || !ready}
                 onClick={() => handleConnect(wallet.id)}
               >
@@ -353,7 +353,7 @@ export function WalletDialog({
                 </button>
                 <details ref={detailsRef} open={expanded}>
                   <summary
-                    className="flex h-12 cursor-pointer list-none items-center justify-center rounded-full border border-white/15 bg-surface-elevated px-5 text-sm font-bold tracking-tight text-ink transition-colors hover:border-white/30 hover:bg-[#2c2c28] [&::-webkit-details-marker]:hidden"
+                    className="flex h-12 cursor-pointer list-none items-center justify-center rounded-full border border-white/12 bg-surface-elevated px-5 text-sm font-semibold tracking-tight text-ink transition-colors duration-150 hover:border-white/25 hover:bg-[#1e293b] [&::-webkit-details-marker]:hidden"
                     onClick={toggle}
                   >
                     Other connection methods

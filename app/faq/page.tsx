@@ -40,8 +40,8 @@ const QUESTIONS = [
 export default function FaqPage() {
   return (
     <SiteFrame>
-      <main id="main" className="mx-auto w-[min(44rem,calc(100%-2rem))] py-12 md:py-16">
-        <p className="font-mono text-xs font-semibold tracking-[0.16em] text-accent uppercase">
+      <main id="main" className="hero-rise mx-auto w-[min(44rem,calc(100%-2rem))] py-12 md:py-16">
+        <p className="font-mono text-xs font-semibold tracking-[0.16em] text-accent-light uppercase">
           Reference
         </p>
         <h1 className="mt-3 text-[clamp(2.2rem,4vw,3.2rem)] leading-tight font-bold tracking-tight text-primary">

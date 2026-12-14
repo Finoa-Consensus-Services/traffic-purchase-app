@@ -393,10 +393,11 @@ test("wallet dialog stays stable across add-form clamping, idle ticks, collapse,
   await page.setViewportSize({ width: 1280, height: 640 });
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   const dialog = await openWalletDialog(page);
-  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+  await expect(dialog.getByRole("button", { name: "Connect Wallet", exact: true })).toBeEnabled();
   await expect
     .poll(() => dialog.locator("details").evaluate((el) => el.textContent ?? ""))
     .toContain("Console Wallet");
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
 
   const collapsed = await dialog.boundingBox();
   if (!collapsed) throw new Error("collapsed dialog missing");

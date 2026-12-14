@@ -11,45 +11,56 @@ type FaqAccordionProps = {
 export const FaqAccordion = ({ items }: FaqAccordionProps) => {
   const [openIndex, setOpenIndex] = useState(0);
 
-  const handleSummaryClick = (index: number) => {
+  const toggleIndex = (index: number) => {
     setOpenIndex((current) => (current === index ? -1 : index));
   };
 
   return (
     <section
-      className="mt-8 overflow-hidden rounded-xl border border-white/10 bg-surface panel-shadow"
+      className="mt-8 overflow-hidden rounded-xl border border-white/[0.09] bg-surface panel-shadow"
       aria-label="Questions"
     >
       {items.map((item, index) => {
         const isOpen = openIndex === index;
+        const panelId = `faq-panel-${index}`;
         return (
-          <details
+          <div
             key={item.question}
-            open={isOpen}
-            className={index > 0 ? "border-t border-line" : undefined}
+            className={index > 0 ? "border-t border-white/[0.07]" : undefined}
           >
-            <summary
-              className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 px-6 py-4 text-base font-bold tracking-tight text-ink transition-colors hover:bg-surface-elevated/60 hover:text-accent [&::-webkit-details-marker]:hidden"
+            <button
+              type="button"
+              className="flex min-h-14 w-full cursor-pointer items-center justify-between gap-4 px-6 py-4 text-left text-base font-semibold tracking-tight text-ink transition-colors duration-150 hover:bg-surface-elevated/55 hover:text-primary"
               aria-expanded={isOpen}
-              onClick={(event) => {
-                event.preventDefault();
-                handleSummaryClick(index);
-              }}
+              aria-controls={panelId}
+              onClick={() => toggleIndex(index)}
             >
               <span>{item.question}</span>
               <span
                 aria-hidden="true"
-                className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full border font-mono text-sm leading-none transition-transform duration-150 ${
+                className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full border font-mono text-sm leading-none transition-all duration-200 ${
                   isOpen
-                    ? "rotate-45 border-accent/40 bg-accent-soft text-accent"
-                    : "border-white/15 text-ink-muted"
+                    ? "rotate-45 border-accent/45 bg-accent-soft text-accent-light"
+                    : "border-white/12 bg-surface-sunken text-ink-muted"
                 }`}
               >
                 +
               </span>
-            </summary>
-            <p className="px-6 pb-5 text-sm leading-relaxed text-ink-muted">{item.answer}</p>
-          </details>
+            </button>
+            <div
+              id={panelId}
+              role="region"
+              className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${
+                isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+              }`}
+            >
+              <div className="overflow-hidden">
+                <p className="px-6 pt-0.5 pb-5 text-sm leading-relaxed text-ink-muted">
+                  {item.answer}
+                </p>
+              </div>
+            </div>
+          </div>
         );
       })}
     </section>

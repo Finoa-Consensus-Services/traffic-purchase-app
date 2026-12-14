@@ -44,7 +44,7 @@ export function PathMenu({
       </p>
       <button
         type="button"
-        className="mt-2 flex h-12 w-full cursor-pointer items-center justify-between rounded-md border border-white/15 bg-surface-sunken px-3.5 text-left text-sm font-bold tracking-tight text-ink transition-colors hover:border-white/30"
+        className="mt-2 flex h-12 w-full cursor-pointer items-center justify-between rounded-md border border-white/12 bg-surface-sunken px-3.5 text-left text-sm font-semibold tracking-tight text-ink transition-colors duration-150 hover:border-white/25 hover:bg-surface-elevated/40"
         aria-labelledby={labelId}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -63,7 +63,7 @@ export function PathMenu({
         id={listId}
         role="listbox"
         aria-label="Purchase path"
-        className={`absolute inset-x-0 top-[calc(100%+0.35rem)] z-30 rounded-md border border-white/15 bg-[#1c1c19] p-1 bar-shadow transition duration-150 ease-out ${open ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-1 opacity-0"}`}
+        className={`absolute inset-x-0 top-[calc(100%+0.35rem)] z-30 rounded-md border border-white/12 bg-[#131b2b]/95 p-1 backdrop-blur-xl bar-shadow transition-all duration-150 ease-out ${open ? "translate-y-0 scale-100 opacity-100" : "pointer-events-none -translate-y-1 scale-[0.985] opacity-0"}`}
       >
         {OPTIONS.map((option) => {
           const selected = option.value === value;
@@ -73,7 +73,7 @@ export function PathMenu({
                 type="button"
                 role="option"
                 aria-selected={selected}
-                className={`flex min-h-10 w-full cursor-pointer items-center justify-between gap-3 rounded-sm px-3 text-left text-sm font-bold tracking-tight transition-colors ${selected ? "bg-accent text-accent-ink" : "text-ink hover:bg-surface-elevated"}`}
+                className={`flex min-h-10 w-full cursor-pointer items-center justify-between gap-3 rounded-sm px-3 text-left text-sm font-semibold tracking-tight transition-colors duration-150 ${selected ? "bg-accent text-accent-ink" : "text-ink hover:bg-surface-elevated"}`}
                 onClick={() => {
                   onChange(option.value);
                   setOpen(false);
@@ -81,7 +81,7 @@ export function PathMenu({
               >
                 <span>{option.label}</span>
                 {option.hint ? (
-                  <span className={`text-xs font-medium ${selected ? "text-accent-ink/75" : "text-ink-muted"}`}>{option.hint}</span>
+                  <span className={`text-xs font-medium ${selected ? "text-accent-ink/80" : "text-ink-muted"}`}>{option.hint}</span>
                 ) : null}
               </button>
             </li>
