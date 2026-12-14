@@ -10,7 +10,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { PartyLayerLocaleProvider, PartyLayerProvider, ThemeProvider } from "@partylayer/react";
+import {
+  darkTheme,
+  PartyLayerLocaleProvider,
+  PartyLayerProvider,
+  ThemeProvider,
+} from "@partylayer/react";
 import { createPartyLayer, type PartyLayerClient } from "@partylayer/sdk";
 import { trackPartyLayerConnect } from "@/lib/dapp/party-layer-connect";
 import { buildPartyLayerAdditionalAdapters } from "@/lib/dapp/party-layer-adapters";
@@ -18,6 +23,28 @@ import { includeAnnouncedWallets } from "@/lib/dapp/party-layer-provider";
 import { clearValaDevnetSession } from "@/lib/dapp/vala-session";
 
 const PartyLayerResetContext = createContext<() => void>(() => {});
+
+const partyLayerDarkTheme = darkTheme({
+  accentColor: "#F1FE90",
+  accentColorForeground: "#10100E",
+  borderRadius: "large",
+  overlayBlur: "small",
+  colors: {
+    primary: "#F1FE90",
+    primaryHover: "#E3F567",
+    primaryForeground: "#10100E",
+    background: "#171715",
+    surface: "#232321",
+    text: "#FFFFFC",
+    textSecondary: "#B0B0A8",
+    border: "rgba(255, 255, 252, 0.12)",
+    error: "#FF6B6B",
+    errorBg: "rgba(255, 107, 107, 0.12)",
+    warning: "#F6C945",
+    warningBg: "rgba(246, 201, 69, 0.12)",
+    overlay: "rgba(10, 10, 9, 0.78)",
+  },
+});
 
 export function usePartyLayerClientReset(): () => void {
   return useContext(PartyLayerResetContext);
@@ -80,7 +107,7 @@ export function PartyLayerShell({
 
   return (
     <PartyLayerLocaleProvider>
-      <ThemeProvider theme="light">
+      <ThemeProvider theme={partyLayerDarkTheme}>
         <PartyLayerProvider client={client} network="devnet">
           <PartyLayerResetContext.Provider value={resetClient}>
             {children}

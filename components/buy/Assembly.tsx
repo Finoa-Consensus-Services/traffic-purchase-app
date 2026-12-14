@@ -4,10 +4,10 @@ import { useEffect, useId, useRef } from "react";
 
 export type AssemblyMode = "demo" | "wallet" | "submit" | "network" | "done";
 
-const ACCENT = "#2563eb";
-const GLOW = "#dbeafe";
-const STROKE = "#e8eef6";
-const LED = "#9eb0c4";
+const ACCENT = "#f1fe90";
+const GLOW = "#fffffc";
+const STROKE = "#fffffc";
+const LED = "#78786e";
 const DURATION = 1560;
 const STAGGER = 360;
 const FLOW = STAGGER * 3 + DURATION;
@@ -105,7 +105,7 @@ function markup(scene: ReturnType<typeof sceneAt>, filterId: string) {
   const faces: string[] = [];
   scene.fills.forEach((fill, index) => {
     const y = unitY(index);
-    const led = fill > 0.92 ? "#ffffff" : LED;
+    const led = fill > 0.92 ? ACCENT : LED;
     const width = (unit.w - 46) * fill;
     if (width > 1.5) {
       bars.push(
@@ -190,7 +190,7 @@ export function Assembly({
   const frameClass =
     frame === "hero"
       ? "aspect-[5/4] bg-transparent"
-      : "aspect-[2/1] overflow-hidden rounded-xl bg-primary-deep";
+      : "aspect-[2/1] overflow-hidden rounded-xl border border-white/10 bg-[#0d0d0c]";
 
   return (
     <div className={`relative ${frameClass}`} aria-hidden="true">

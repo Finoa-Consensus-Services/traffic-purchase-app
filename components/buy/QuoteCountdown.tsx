@@ -22,7 +22,7 @@ export const QuoteCountdown = ({ state, remainingMs }: QuoteCountdownProps) => {
     <span
       data-quote-state={state}
       aria-hidden="true"
-      className={`text-sm font-bold tracking-tight tabular-nums ${TONE[state]}`}
+      className={`font-mono text-sm font-semibold tracking-tight tabular-nums ${TONE[state]}`}
     >
       {label}
     </span>

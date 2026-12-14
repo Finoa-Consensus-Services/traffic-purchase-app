@@ -15,11 +15,11 @@ const PartyLayerModal = dynamic(
 );
 
 const primaryButton =
-  "inline-flex h-12 w-full items-center justify-center rounded-full bg-accent px-5 text-sm font-bold tracking-tight text-white hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink";
+  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-accent px-5 text-sm font-bold tracking-tight text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink";
 const secondaryButton =
-  "inline-flex h-12 w-full items-center justify-center rounded-full border border-line bg-surface px-5 text-sm font-bold tracking-tight text-primary disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink";
+  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full border border-white/15 bg-surface-elevated px-5 text-sm font-bold tracking-tight text-ink transition-colors hover:border-white/30 hover:bg-[#2c2c28] disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink";
 const ghostButton =
-  "inline-flex h-12 w-full items-center justify-center rounded-full px-5 text-sm font-bold tracking-tight text-ink-muted hover:text-primary";
+  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full px-5 text-sm font-bold tracking-tight text-ink-muted transition-colors hover:text-ink";
 
 export function WalletDialog({
   open,
@@ -204,7 +204,7 @@ export function WalletDialog({
             <li key={wallet.id} className="relative">
               <button
                 type="button"
-                className={`flex min-h-12 w-full items-center rounded-full border border-line bg-surface py-2 text-left text-sm font-bold tracking-tight text-primary disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink ${wallet.removable ? "pr-12 pl-5" : "px-5"}`}
+                className={`flex min-h-12 w-full cursor-pointer items-center rounded-full border border-white/12 bg-surface-elevated py-2 text-left text-sm font-bold tracking-tight text-ink transition-colors hover:border-accent/50 hover:bg-[#2c2c28] disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink ${wallet.removable ? "pr-12 pl-5" : "px-5"}`}
                 disabled={busy || !ready}
                 onClick={() => handleConnect(wallet.id)}
               >
@@ -219,7 +219,7 @@ export function WalletDialog({
                 <button
                   type="button"
                   aria-label={`Remove ${wallet.label}`}
-                  className="absolute top-1.5 right-2 z-10 inline-flex size-7 items-center justify-center rounded-full text-lg leading-none text-ink-muted hover:bg-surface-sunken hover:text-danger"
+                  className="absolute top-1.5 right-2 z-10 inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-lg leading-none text-ink-muted transition-colors hover:bg-surface-sunken hover:text-danger"
                   disabled={busy}
                   onClick={() => handleRemoveWallet(wallet.id)}
                 >
@@ -248,7 +248,7 @@ export function WalletDialog({
           </label>
           <input
             id="remote-label"
-            className="h-12 rounded-md border border-line px-4"
+            className="h-12 rounded-md border border-white/15 bg-surface-sunken px-4 text-ink placeholder:text-disabled-ink transition-colors focus:border-accent focus:outline-none"
             value={remoteLabel}
             placeholder="My wallet"
             onChange={(event) => setRemoteLabel(event.target.value)}
@@ -258,7 +258,7 @@ export function WalletDialog({
           </label>
           <input
             id="remote-url"
-            className="h-12 rounded-md border border-line px-4"
+            className="h-12 rounded-md border border-white/15 bg-surface-sunken px-4 text-ink placeholder:text-disabled-ink transition-colors focus:border-accent focus:outline-none"
             value={remoteUrl}
             placeholder="https://wallet.example.com/api/dapp/v1"
             onChange={(event) => setRemoteUrl(event.target.value)}
@@ -311,8 +311,8 @@ export function WalletDialog({
           </p>
         ) : null}
         {!showChooser && primaryAccount?.partyId ? (
-          <div className="grid gap-2 rounded-md bg-surface-sunken p-4">
-            <p className="font-mono break-all">{primaryAccount.partyId}</p>
+          <div className="grid gap-2 rounded-md border border-line bg-surface-sunken p-4">
+            <p className="font-mono text-sm break-all text-ink">{primaryAccount.partyId}</p>
             <p className="text-sm text-ink-muted">
               {loading
                 ? "Reading balance…"
@@ -353,7 +353,7 @@ export function WalletDialog({
                 </button>
                 <details ref={detailsRef} open={expanded}>
                   <summary
-                    className="flex h-12 cursor-pointer list-none items-center justify-center rounded-full border border-line bg-surface px-5 text-sm font-bold tracking-tight text-primary"
+                    className="flex h-12 cursor-pointer list-none items-center justify-center rounded-full border border-white/15 bg-surface-elevated px-5 text-sm font-bold tracking-tight text-ink transition-colors hover:border-white/30 hover:bg-[#2c2c28] [&::-webkit-details-marker]:hidden"
                     onClick={toggle}
                   >
                     Other connection methods

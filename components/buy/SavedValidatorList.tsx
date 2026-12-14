@@ -5,7 +5,7 @@ import { useSmoothSize } from "@/components/buy/useSmoothSize";
 import type { SavedValidator } from "@/lib/validator/address-book";
 
 const secondaryButton =
-  "inline-flex h-12 items-center justify-center rounded-full border border-line bg-surface px-5 text-sm font-bold tracking-tight text-primary disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink";
+  "inline-flex h-12 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-surface-elevated px-5 text-sm font-bold tracking-tight text-ink transition-colors hover:border-white/30 hover:bg-[#2c2c28] disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink";
 
 function shortParty(account: string) {
   const value = account.trim();
@@ -66,19 +66,19 @@ export function SavedValidatorList({
     <aside className={className} aria-labelledby="saved-validators-label">
       <div
         ref={cardRef}
-        className="flex max-h-[calc(100dvh-8rem)] flex-col gap-3 overflow-hidden rounded-xl border border-white/70 bg-surface p-4 panel-shadow"
+        className="flex max-h-[calc(100dvh-8rem)] flex-col gap-3 overflow-hidden rounded-xl border border-white/10 bg-surface p-4 panel-shadow"
       >
         <h2 id="saved-validators-label" className="shrink-0 text-base font-bold tracking-tight text-primary">
           Saved validators
         </h2>
         <div className="grid shrink-0 gap-1.5">
-          <label className="text-sm font-bold" htmlFor="saved-validator-search">
+          <label className="text-sm font-bold text-ink" htmlFor="saved-validator-search">
             Search
           </label>
           <input
             id="saved-validator-search"
             type="search"
-            className="h-12 w-full rounded-md border border-line px-4"
+            className="h-12 w-full rounded-md border border-white/15 bg-surface-sunken px-4 text-ink placeholder:text-disabled-ink transition-colors focus:border-accent focus:outline-none"
             value={query}
             placeholder="Name or id"
             autoComplete="off"
@@ -101,7 +101,7 @@ export function SavedValidatorList({
                     </label>
                     <input
                       id={`rename-${entry.memberId}`}
-                      className="h-12 min-w-0 rounded-md border border-line bg-surface px-4"
+                      className="h-12 min-w-0 rounded-md border border-white/15 bg-surface-sunken px-4 text-ink transition-colors focus:border-accent focus:outline-none"
                       value={editLabel}
                       autoComplete="off"
                       spellCheck={false}
@@ -140,7 +140,7 @@ export function SavedValidatorList({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      className="flex min-h-12 min-w-0 flex-1 items-center rounded-full border border-line bg-surface px-4 py-2 text-left text-sm tracking-tight text-primary disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink"
+                      className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center rounded-full border border-white/12 bg-surface-sunken px-4 py-2 text-left text-sm tracking-tight text-ink transition-colors hover:border-accent/50 hover:bg-surface-elevated disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink"
                       title={entry.memberId}
                       disabled={disabled}
                       onClick={() => onUse(entry.memberId)}
@@ -154,7 +154,7 @@ export function SavedValidatorList({
                     </button>
                     <button
                       type="button"
-                      className="inline-flex h-12 shrink-0 items-center justify-center rounded-full px-2 text-sm font-bold text-ink-muted hover:text-primary"
+                      className="inline-flex h-12 shrink-0 cursor-pointer items-center justify-center rounded-full px-2 text-sm font-bold text-ink-muted transition-colors hover:text-accent"
                       aria-label={`Edit ${entry.label}`}
                       disabled={disabled}
                       onClick={() => startEdit(entry)}
@@ -164,7 +164,7 @@ export function SavedValidatorList({
                     <button
                       type="button"
                       aria-label={`Remove ${entry.label}`}
-                      className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-lg leading-none text-ink-muted hover:bg-surface-sunken hover:text-danger"
+                      className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-lg leading-none text-ink-muted transition-colors hover:bg-surface-elevated hover:text-danger"
                       disabled={disabled}
                       onClick={() => {
                         const error = onRemove(entry.memberId);

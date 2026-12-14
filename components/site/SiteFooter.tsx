@@ -14,12 +14,15 @@ export function SiteFooter({ contained = false }: { contained?: boolean }) {
   return (
     <footer className="border-t border-line py-5 text-xs text-ink-muted">
       <div className={wrap}>
-        <p>Open source reference</p>
+        <p className="font-mono tracking-tight text-ink-muted">Open source reference</p>
         <nav aria-label="Legal">
-          <ul className="flex flex-wrap gap-3">
+          <ul className="flex flex-wrap gap-4">
             {links.map(([label, href]) => (
               <li key={href}>
-                <Link href={href} className="text-primary no-underline hover:underline">
+                <Link
+                  href={href}
+                  className="text-ink-muted no-underline transition-colors hover:text-accent hover:underline"
+                >
                   {label}
                 </Link>
               </li>

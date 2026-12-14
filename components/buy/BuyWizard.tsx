@@ -147,11 +147,11 @@ function railStepFor(step: Step): RailStep {
 }
 
 const primaryButton =
-  "inline-flex h-12 w-full items-center justify-center rounded-full bg-accent px-5 text-sm font-bold tracking-tight text-white hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink";
+  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-accent px-5 text-sm font-bold tracking-tight text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink";
 const secondaryButton =
-  "inline-flex h-12 items-center justify-center rounded-full border border-line bg-surface px-5 text-sm font-bold tracking-tight text-primary";
+  "inline-flex h-12 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-surface-elevated px-5 text-sm font-bold tracking-tight text-ink transition-colors hover:border-white/30 hover:bg-[#2c2c28] disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink";
 const ghostButton =
-  "inline-flex h-12 w-full items-center justify-center rounded-full text-sm font-bold tracking-tight text-ink-muted hover:text-primary";
+  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full text-sm font-bold tracking-tight text-ink-muted transition-colors hover:text-ink";
 const ADDRESS_BOOK_FULL = "Address book is full";
 const ADDRESS_BOOK_UNAVAILABLE = "Could not save to this browser";
 
@@ -833,25 +833,29 @@ export function BuyWizard() {
       <p className="sr-only" aria-live="polite">
         {[purchase.phase, lookupMessage, quoteStatus].filter(Boolean).join(". ")}
       </p>
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-[calc(var(--banner-h,0px)+1rem)] focus:left-4 focus:z-50 focus:rounded-full focus:bg-surface focus:px-4 focus:py-3">
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-[calc(var(--banner-h,0px)+1rem)] focus:left-4 focus:z-50 focus:rounded-full focus:bg-accent focus:px-4 focus:py-3 focus:font-bold focus:text-accent-ink">
         Skip to content
       </a>
-      <header className="sticky top-[calc(var(--banner-h,0px)+1rem)] z-30 mx-auto flex w-full max-w-2xl items-center justify-between gap-3 rounded-full border border-white/80 bg-white/80 py-3 pr-3 pl-5 bar-shadow backdrop-blur-md">
+      <header className="sticky top-[calc(var(--banner-h,0px)+1rem)] z-30 mx-auto flex w-full max-w-2xl items-center justify-between gap-3 rounded-full border border-white/12 bg-surface/85 py-3 pr-3 pl-5 bar-shadow backdrop-blur-md">
         <a
           href="https://devnet.trafficpurchase.cc/"
           aria-label="Back to home"
-          className="inline-flex h-12 shrink-0 items-center gap-2 rounded-full font-bold tracking-tight text-primary no-underline hover:text-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="inline-flex h-12 shrink-0 items-center gap-2 rounded-full font-bold tracking-tight text-ink no-underline transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <span aria-hidden="true">←</span>
           <span>Home</span>
         </a>
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
           {connected && purchase.totalCc !== null ? (
-            <p className="shrink-0 text-sm font-bold tracking-tight text-primary">{formatCc(purchase.totalCc)}</p>
+            <p className="shrink-0 font-mono text-sm font-semibold tracking-tight text-ink tabular-nums">{formatCc(purchase.totalCc)}</p>
           ) : null}
           <button
             type="button"
-            className={`inline-flex h-12 min-w-0 max-w-full shrink items-center gap-2 overflow-hidden rounded-full px-4 text-sm font-bold tracking-tight ${connected ? "bg-primary text-white hover:bg-primary/90" : "border border-line bg-surface text-primary"}`}
+            className={`inline-flex h-12 min-w-0 max-w-full shrink cursor-pointer items-center gap-2 overflow-hidden rounded-full px-4 text-sm font-bold tracking-tight transition-colors ${
+              connected
+                ? "border border-accent/35 bg-surface-elevated text-ink hover:border-accent/70 hover:bg-[#2c2c28]"
+                : "bg-accent text-accent-ink hover:bg-accent-strong"
+            }`}
             aria-label={
               connected && partyId
                 ? `Switch wallet. Connected as ${partyId}`
@@ -865,12 +869,15 @@ export function BuyWizard() {
             onClick={() => setWalletOpen(true)}
           >
             {connected && partyId ? (
-              <span className="grid min-w-0 text-left leading-tight">
-                <span>Switch wallet</span>
-                <span className="truncate text-[0.68rem] font-medium text-white/75">
-                  {shortParty(partyId)}
+              <>
+                <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                <span className="grid min-w-0 text-left leading-tight">
+                  <span>Switch wallet</span>
+                  <span className="truncate font-mono text-[0.68rem] font-medium text-ink-muted">
+                    {shortParty(partyId)}
+                  </span>
                 </span>
-              </span>
+              </>
             ) : (
               <span className="truncate">Connect wallet</span>
             )}
@@ -908,12 +915,12 @@ export function BuyWizard() {
                   aria-selected={state === "current"}
                   disabled={!enabled}
                   tabIndex={state === "current" ? 0 : -1}
-                  className={`flex h-12 items-center gap-2 rounded-full text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default ${state === "done" ? "text-accent-strong" : state === "current" ? "text-primary" : "text-ink-muted"} ${enabled && state !== "current" ? "cursor-pointer hover:text-primary" : ""}`}
+                  className={`flex h-12 items-center gap-2 rounded-full text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-default ${state === "done" ? "text-accent" : state === "current" ? "text-ink" : "text-ink-muted"} ${enabled && state !== "current" ? "cursor-pointer hover:text-ink" : ""}`}
                   onClick={() => navigateToRailStep(item)}
                   onKeyDown={(event) => handleRailKeyDown(event, item)}
                 >
                   <span
-                    className={`size-[0.7rem] rounded-full ${state === "done" ? "bg-[#3b82f6]" : state === "current" ? "bg-primary shadow-[0_0_0_4px_rgb(59_130_246/0.28)]" : "bg-track"}`}
+                    className={`size-[0.7rem] rounded-full ${state === "done" ? "bg-accent" : state === "current" ? "bg-accent shadow-[0_0_0_4px_rgb(241_254_144/0.22)]" : "bg-track"}`}
                   />
                   {RAIL_LABEL[item]}
                 </button>
@@ -927,7 +934,7 @@ export function BuyWizard() {
           id="purchase-step-panel"
           role="tabpanel"
           aria-labelledby={`purchase-tab-${railStep}`}
-          className={`rounded-xl border border-white/70 bg-surface panel-shadow ${step === "target" ? "p-5" : "p-6"} ${walletOpen ? "[&_.text-danger]:invisible" : ""}`}
+          className={`rounded-xl border border-white/10 bg-surface panel-shadow ${step === "target" ? "p-5" : "p-6"} ${walletOpen ? "[&_.text-danger]:invisible" : ""}`}
         >
           {step !== "target" && !quote && !quoteError ? (
             <p className="text-sm text-ink-muted">Reading the network quote…</p>
@@ -956,7 +963,7 @@ export function BuyWizard() {
                 <div className="flex gap-2">
                   <input
                     id="validator-query"
-                    className="h-12 min-w-0 flex-1 rounded-md border border-line px-4 font-mono"
+                    className="h-12 min-w-0 flex-1 rounded-md border border-white/15 bg-surface-sunken px-4 font-mono text-ink placeholder:text-disabled-ink transition-colors focus:border-accent focus:outline-none"
                     value={lookupQuery}
                     placeholder="PAR::"
                     autoComplete="off"
@@ -1006,11 +1013,11 @@ export function BuyWizard() {
                   return (
                     <div
                       key={member.memberId}
-                      className={`grid gap-2 rounded-lg border p-3 ${checked ? "border-accent-strong bg-accent-soft" : "border-line bg-surface"}`}
+                      className={`grid gap-2 rounded-lg border p-3 transition-colors ${checked ? "border-accent/60 bg-accent-soft" : "border-line bg-surface-sunken/70 hover:border-white/20"}`}
                     >
                       <label className="grid cursor-pointer grid-cols-[auto_1fr] gap-x-2">
                         <input
-                          className="mt-1 size-[18px] accent-primary"
+                          className="mt-1 size-[18px] accent-accent"
                           type="radio"
                           name="member"
                           value={member.memberId}
@@ -1050,7 +1057,7 @@ export function BuyWizard() {
                               <div className="flex gap-2">
                                 <input
                                   id="save-validator-name"
-                                  className="h-12 min-w-0 flex-1 rounded-md border border-line bg-surface px-4"
+                                  className="h-12 min-w-0 flex-1 rounded-md border border-white/15 bg-surface-sunken px-4 text-ink placeholder:text-disabled-ink transition-colors focus:border-accent focus:outline-none"
                                   value={saveLabel}
                                   autoComplete="off"
                                   spellCheck={false}
@@ -1110,7 +1117,7 @@ export function BuyWizard() {
               <h2 className="text-[clamp(1.8rem,3vw,2.3rem)] leading-tight font-bold tracking-tight text-primary">
                 Amount
               </h2>
-              <div className="grid grid-cols-3 gap-1 rounded-md bg-surface-sunken p-1" role="group" aria-label="How to enter the amount">
+              <div className="grid grid-cols-3 gap-1 rounded-md border border-line bg-surface-sunken p-1" role="group" aria-label="How to enter the amount">
                 {(
                   [
                     ["bytes", "Traffic"],
@@ -1122,7 +1129,7 @@ export function BuyWizard() {
                     key={value}
                     type="button"
                     aria-pressed={mode === value}
-                    className={`h-10 rounded-sm font-bold ${mode === value ? "bg-primary text-white" : "text-ink-muted"}`}
+                    className={`h-10 cursor-pointer rounded-sm text-sm font-bold transition-colors ${mode === value ? "bg-accent text-accent-ink" : "text-ink-muted hover:text-ink"}`}
                     onClick={() => handleModeSwitch(value)}
                   >
                     {label}
@@ -1130,13 +1137,13 @@ export function BuyWizard() {
                 ))}
               </div>
               <div className="grid gap-2">
-                <div className="grid gap-2 rounded-md bg-surface-sunken p-4 focus-within:shadow-[inset_0_0_0_2px_var(--color-primary)]">
-                  <label className="text-sm font-bold" htmlFor="amount-input">
+                <div className="grid gap-2 rounded-md border border-white/12 bg-surface-sunken p-4 transition-shadow focus-within:border-accent/70 focus-within:shadow-[inset_0_0_0_1px_var(--color-accent)]">
+                  <label className="text-sm font-bold text-ink-muted" htmlFor="amount-input">
                     {mode === "bytes" ? "Traffic in bytes" : mode === "usd" ? "Budget in USD" : "Budget in CC"}
                   </label>
                   <input
                     id="amount-input"
-                    className="w-full border-0 bg-transparent text-[clamp(2rem,5vw,2.8rem)] font-bold tracking-tight text-primary outline-none"
+                    className="w-full border-0 bg-transparent text-[clamp(2rem,5vw,2.8rem)] font-bold tracking-tight text-ink tabular-nums outline-none placeholder:text-disabled-ink"
                     inputMode="decimal"
                     autoComplete="off"
                     placeholder="0"
@@ -1226,7 +1233,7 @@ export function BuyWizard() {
                 </div>
               ) : null}
               {shortfall > 0 ? (
-                <p className="rounded-md bg-accent-soft p-4 font-bold text-primary">
+                <p className="rounded-md border border-warning/35 bg-warning/10 p-4 text-sm font-bold text-warning">
                   Need {formatCc(shortfall)} more. Add CC in your wallet, then come back. This app does not take a card payment.
                 </p>
               ) : null}
@@ -1280,7 +1287,7 @@ export function BuyWizard() {
               <h2 className="text-[clamp(1.8rem,3vw,2.3rem)] leading-tight font-bold tracking-tight text-primary">
                 Review
               </h2>
-              <section className="grid gap-4 rounded-md bg-surface-sunken p-4" aria-label="Transfer">
+              <section className="grid gap-4 rounded-md border border-line bg-surface-sunken p-4" aria-label="Transfer">
                 <div className="grid grid-cols-2 gap-4">
                   <div className="grid min-w-0 gap-1">
                     <p className="text-sm text-ink-muted">You send</p>
@@ -1431,20 +1438,20 @@ export function BuyWizard() {
                   </button>
                 </div>
               ) : null}
-              <label className="flex items-start gap-2">
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm text-ink">
                 <input
-                  className="mt-1 size-[18px] accent-primary"
+                  className="mt-0.5 size-[18px] accent-accent"
                   type="checkbox"
                   checked={agreed}
                   onChange={(event) => setAgreed(event.target.checked)}
                 />
                 <span>
-                  I agree to the <Link href="/terms" className="font-bold text-primary">Terms</Link>.
+                  I agree to the <Link href="/terms" className="font-bold text-accent underline underline-offset-2 hover:text-accent-strong">Terms</Link>.
                 </span>
               </label>
-              <label className="flex items-start gap-2">
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm text-ink">
                 <input
-                  className="mt-1 size-[18px] accent-primary"
+                  className="mt-0.5 size-[18px] accent-accent"
                   type="checkbox"
                   checked={jurisdictionConfirmed}
                   onChange={(event) => setJurisdictionConfirmed(event.target.checked)}
@@ -1498,7 +1505,7 @@ export function BuyWizard() {
                 </a>
               ) : null}
               {purchase.outcomeUnknown && purchase.pendingSubmission ? (
-                <dl className="grid gap-3 rounded-md bg-surface-sunken p-4">
+                <dl className="grid gap-3 rounded-md border border-line bg-surface-sunken p-4">
                   <ReviewRow
                     label="Wallet"
                     value={purchase.pendingSubmission.partyId}
@@ -1579,7 +1586,7 @@ export function BuyWizard() {
                 Traffic credited
               </h2>
               <Assembly mode="done" />
-              <dl className="grid gap-3 rounded-md bg-surface-sunken p-4">
+              <dl className="grid gap-3 rounded-md border border-line bg-surface-sunken p-4">
                 <ReviewRow label="Validator" value={selected.memberId} mono />
                 <ReviewRow label="Traffic" value={formatBytes(amountQuote.bytes)} />
                 <ReviewRow label="CC removed" value={formatCc(payCc)} />
@@ -1681,7 +1688,7 @@ function ReviewRow({
             href={href}
             target="_blank"
             rel="noreferrer"
-            className="text-accent-strong underline"
+            className="text-accent underline underline-offset-2 hover:text-accent-strong"
             title="Open in Lighthouse"
           >
             {value}

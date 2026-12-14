@@ -40,8 +40,11 @@ const QUESTIONS = [
 export default function FaqPage() {
   return (
     <SiteFrame>
-      <main id="main" className="mx-auto w-[min(40rem,calc(100%-2rem))] py-12">
-        <h1 className="text-[clamp(2.2rem,4vw,3.2rem)] leading-tight font-bold tracking-tight text-primary">
+      <main id="main" className="mx-auto w-[min(44rem,calc(100%-2rem))] py-12 md:py-16">
+        <p className="font-mono text-xs font-semibold tracking-[0.16em] text-accent uppercase">
+          Reference
+        </p>
+        <h1 className="mt-3 text-[clamp(2.2rem,4vw,3.2rem)] leading-tight font-bold tracking-tight text-primary">
           FAQ
         </h1>
         <FaqAccordion items={QUESTIONS} />

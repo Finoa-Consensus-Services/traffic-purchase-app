@@ -39,7 +39,7 @@ export function PartyLayerModal({
       />
       {open && safeHref ? (
         <a
-          className="fixed right-4 bottom-4 z-[100] inline-flex h-12 items-center justify-center rounded-full bg-accent px-5 text-sm font-bold text-white"
+          className="fixed right-4 bottom-4 z-[100] inline-flex h-12 items-center justify-center rounded-full bg-accent px-5 text-sm font-bold tracking-tight text-accent-ink transition-colors hover:bg-accent-strong"
           href={safeHref}
           target="_blank"
           rel="noreferrer"
