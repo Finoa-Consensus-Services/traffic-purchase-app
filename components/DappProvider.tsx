@@ -40,14 +40,13 @@ import {
   rememberSavedWallet,
   walletUrlKey,
 } from "@/lib/dapp/saved-wallets";
-import { installPopupCapture } from "@/lib/dapp/popup-capture";
+import { installPopupCapture } from "@/lib/dapp/tx-match";
 import {
   LOCAL_PREVIEW_CC,
   LOCAL_PREVIEW_PARTY_ID,
   LOCAL_PREVIEW_WALLET_ID,
   isWalletUrl,
   localPreviewWalletEnabled,
-  safeApprovalUrl,
 } from "@/lib/local-preview";
 import { normalizeWalletList, primaryWallet } from "@/lib/dapp/normalize";
 import { isWalletRpcProvider } from "@/lib/dapp/party-layer-provider";
@@ -183,11 +182,6 @@ export function DappProvider({
   useEffect(
     () =>
       subscribeWalletInteractions((interaction) => {
-        const nextUrl = safeApprovalUrl(interaction.approvalUrl);
-        if (nextUrl) {
-          setApprovalUrl(nextUrl);
-          setError(null);
-        }
         if (interaction.error) setError(interaction.error);
       }),
     [],

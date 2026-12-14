@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
+import {
+  ChevronIcon,
+  listboxOptionClass,
+  POPOVER_SURFACE_CLASS,
+  useOverlayDismiss,
+} from "@/components/buy/useOverlayDismiss";
 
 export function NetworkMenu({
   value,
@@ -15,22 +21,9 @@ export function NetworkMenu({
   const rootRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const label = value || "Network";
+  const close = useCallback(() => setOpen(false), []);
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  useOverlayDismiss(rootRef, open, close);
 
   return (
     <div className="relative" ref={rootRef}>
@@ -44,16 +37,14 @@ export function NetworkMenu({
         onClick={() => setOpen((current) => !current)}
       >
         <span className="truncate font-mono">{label}</span>
-        <svg className={`h-2 w-3 shrink-0 text-ink-muted transition-transform duration-150 ${open ? "rotate-180" : ""}`} viewBox="0 0 12 8" aria-hidden="true">
-          <path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
+        <ChevronIcon open={open} />
       </button>
       {open ? (
         <ul
           id={listId}
           role="listbox"
           aria-label="Network"
-          className="popover-in absolute top-[calc(100%+0.5rem)] left-0 z-40 min-w-full rounded-md border border-white/12 bg-[#131b2b]/95 p-1 backdrop-blur-xl bar-shadow"
+          className={`popover-in absolute top-[calc(100%+0.5rem)] left-0 z-40 min-w-full p-1 ${POPOVER_SURFACE_CLASS}`}
         >
           {options.map((option) => {
             const selected = option === value;
@@ -63,11 +54,7 @@ export function NetworkMenu({
                   type="button"
                   role="option"
                   aria-selected={selected}
-                  className={`flex min-h-10 w-full cursor-pointer items-center justify-between gap-3 rounded-sm px-3 text-left text-sm font-semibold tracking-tight transition-colors duration-150 ${
-                    selected
-                      ? "bg-accent text-accent-ink"
-                      : "text-ink hover:bg-surface-elevated"
-                  }`}
+                  className={listboxOptionClass(selected)}
                   onClick={() => {
                     onChange(option);
                     setOpen(false);

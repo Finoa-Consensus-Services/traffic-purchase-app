@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { fixturePurchaseContext, uiFixturesEnabled } from "@/lib/server/ui-fixtures";
-import { ScanError, bearerFrom, scanBaseUrl } from "@/lib/scan";
+import { bearerFrom, scanBaseUrl } from "@/lib/scan";
 import { fetchPurchaseContext } from "@/lib/purchase/fetch-scan-context";
+import {
+  MAX_IDENTIFIER_LENGTH,
+  scanErrorResponse,
+} from "@/lib/server/api-route";
 
 export const dynamic = "force-dynamic";
 
@@ -10,10 +14,14 @@ export async function GET(request: Request) {
     return NextResponse.json(fixturePurchaseContext());
   }
   const token = bearerFrom(request);
-  const synchronizerId = new URL(request.url).searchParams.get("synchronizerId")?.trim() || null;
-  if (synchronizerId && synchronizerId.length > 512) {
+  const synchronizerId =
+    new URL(request.url).searchParams.get("synchronizerId")?.trim() || null;
+  if (synchronizerId && synchronizerId.length > MAX_IDENTIFIER_LENGTH) {
     return NextResponse.json(
-      { ok: false, error: "synchronizerId must be 512 characters or fewer." },
+      {
+        ok: false,
+        error: `synchronizerId must be ${MAX_IDENTIFIER_LENGTH} characters or fewer.`,
+      },
       { status: 400 },
     );
   }
@@ -25,9 +33,6 @@ export async function GET(request: Request) {
       context,
     });
   } catch (error) {
-    const status = error instanceof ScanError ? error.status : 502;
-    const message =
-      error instanceof Error ? error.message : "Purchase context failed";
-    return NextResponse.json({ ok: false, error: message }, { status });
+    return scanErrorResponse(error, "Purchase context failed");
   }
 }

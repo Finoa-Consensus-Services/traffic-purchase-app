@@ -89,7 +89,7 @@ function mockPublicEndpoints(options?: { failProbe?: boolean }) {
 
 test("resolvePurchasePath enables token-standard when probe succeeds", async () => {
   mockPublicEndpoints();
-  const status = await resolvePurchasePath(undefined, {
+  const status = await resolvePurchasePath({
     probeSenderPartyId: "alice::1220",
     synchronizerId: "global-domain::1220",
   });
@@ -105,7 +105,7 @@ test("resolvePurchasePath enables token-standard when probe succeeds", async () 
 
 test("resolvePurchasePath falls back to legacy when no probe sender is configured", async () => {
   mockPublicEndpoints();
-  const status = await resolvePurchasePath(undefined);
+  const status = await resolvePurchasePath();
   assert.equal(status.path, "legacy");
   assert.equal(status.tokenStandardAvailable, false);
   assert.equal(status.transferFactoryAvailable, false);
@@ -116,7 +116,7 @@ test("resolvePurchasePath falls back to legacy when no probe sender is configure
 
 test("resolvePurchasePath falls back to legacy on synchronizer mismatch or probe error", async () => {
   mockPublicEndpoints();
-  const mismatch = await resolvePurchasePath(undefined, {
+  const mismatch = await resolvePurchasePath({
     probeSenderPartyId: "alice::1220",
     synchronizerId: "global-domain::other",
   });
@@ -125,7 +125,7 @@ test("resolvePurchasePath falls back to legacy on synchronizer mismatch or probe
 
   resetPublicPurchaseInputsCacheForTests();
   mockPublicEndpoints({ failProbe: true });
-  const failed = await resolvePurchasePath(undefined, {
+  const failed = await resolvePurchasePath({
     probeSenderPartyId: "alice::1220",
   });
   assert.equal(failed.path, "legacy");

@@ -10,7 +10,15 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { formatCc, formatGroupedAmount, formatUsd, parseAmount } from "@/lib/amount-format";
+import {
+  formatBytes,
+  formatCc,
+  formatGroupedAmount,
+  formatTrafficMb,
+  formatUsd,
+  parseAmount,
+  shortParty,
+} from "@/lib/amount-format";
 import {
   coversMinimumPurchaseUsd,
   minimumPurchaseUsd,
@@ -35,7 +43,9 @@ import { useSmoothSize } from "@/components/buy/useSmoothSize";
 import { NetworkMenu } from "@/components/buy/NetworkMenu";
 import { PathMenu } from "@/components/buy/PathMenu";
 import { CC_RATE_NOTE, EstimateTag, PriceEstimateInfo } from "@/components/buy/PriceEstimateInfo";
-import { AnimatedCc } from "@/components/buy/AnimatedCc";
+import { AnimatedBytes, AnimatedCc } from "@/components/buy/AnimatedCc";
+import { ghostButton, primaryButton, secondaryButton } from "@/components/buy/button-classes";
+import { OpenWalletLink } from "@/components/buy/OpenWalletLink";
 import { QuoteCountdown } from "@/components/buy/QuoteCountdown";
 import { SavedValidatorList } from "@/components/buy/SavedValidatorList";
 import { WalletDialog } from "@/components/buy/WalletDialog";
@@ -56,7 +66,6 @@ import {
   type SavedValidator,
 } from "@/lib/validator/address-book";
 import { normalizeMemberId } from "@/lib/validator/normalize-member-id";
-import { safeApprovalUrl } from "@/lib/local-preview";
 
 type Step = "target" | "quote" | "review" | "processing" | "rejected" | "complete";
 type AmountMode = "bytes" | "usd" | "cc";
@@ -146,50 +155,8 @@ function railStepFor(step: Step): RailStep {
   return step;
 }
 
-const primaryButton =
-  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-accent px-5 text-sm font-semibold tracking-tight text-accent-ink btn-primary-shadow transition-all duration-150 hover:bg-accent-strong active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink disabled:shadow-none disabled:active:scale-100";
-const secondaryButton =
-  "inline-flex h-12 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-surface-elevated px-5 text-sm font-semibold tracking-tight text-ink transition-all duration-150 hover:border-white/25 hover:bg-[#1e293b] active:scale-[0.99] disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink disabled:active:scale-100";
-const ghostButton =
-  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full text-sm font-semibold tracking-tight text-ink-muted transition-colors duration-150 hover:text-ink";
 const ADDRESS_BOOK_FULL = "Address book is full";
 const ADDRESS_BOOK_UNAVAILABLE = "Could not save to this browser";
-
-function formatBytes(value: number) {
-  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.round(value))} bytes`;
-}
-
-function AnimatedBytes({
-  value,
-  confirmed,
-  reveal,
-}: {
-  value: number;
-  confirmed: boolean;
-  reveal: number;
-}) {
-  return (
-    <span
-      key={reveal}
-      className={confirmed ? "cc-reveal inline-block" : "cc-pending inline-block"}
-      aria-busy={confirmed ? undefined : true}
-    >
-      {formatBytes(value)}
-    </span>
-  );
-}
-
-function formatTrafficMb(bytes: number) {
-  return `${(bytes / 1_000_000).toLocaleString("en-US", { maximumFractionDigits: 3 })} MB`;
-}
-
-function shortParty(account: string) {
-  const value = account.trim();
-  const start = 6;
-  const end = 4;
-  if (value.length <= start + end + 1) return value;
-  return `${value.slice(0, start)}…${value.slice(-end)}`;
-}
 
 export function BuyWizard() {
   const { primaryAccount: walletPrimaryAccount } = useDappContext();
@@ -1004,16 +971,11 @@ export function BuyWizard() {
                       ? "This scan proxy does not publish participant lookup. Paste a participant or party id when a Scan that exposes those reads is available."
                       : "Paste a participant id (PAR::…) or a party id."}
                 </p>
-                {quoteError ? <p className="text-sm text-danger">{uiErrorName(quoteError)}</p> : null}
-                {quoteError ? (
-                  <button
-                    className={secondaryButton}
-                    type="button"
-                    onClick={() => void handleRetryQuote()}
-                  >
-                    Retry quote
-                  </button>
-                ) : null}
+                <RetryableError
+                  error={quoteError}
+                  label="Retry quote"
+                  onRetry={() => void handleRetryQuote()}
+                />
                 {!quote && !quoteError ? <p className="text-sm text-ink-muted">Reading the network quote…</p> : null}
                 {lookupError ? <p className="text-sm text-danger">{uiErrorName(lookupError)}</p> : null}
                 {lookupMessage ? <p className="text-sm text-ink-muted">{lookupMessage}</p> : null}
@@ -1202,34 +1164,18 @@ export function BuyWizard() {
                   <QuoteCountdown state={clock.state} remainingMs={clock.remainingMs} />
                 ) : null}
               </div>
-              {quoteStatus ? (
-                <p className={`text-sm ${clock?.state === "warning" ? "text-warning" : "text-danger"}`}>
-                  {quoteStatus}
-                </p>
-              ) : null}
-              {quoteRefreshError ? <p className="text-sm text-danger">{uiErrorName(quoteRefreshError)}</p> : null}
-              {quoteRefreshError ? (
-                <button
-                  className={secondaryButton}
-                  type="button"
-                  onClick={() => void handleRetryQuote()}
-                >
-                  Retry quote
-                </button>
-              ) : null}
-              {purchase.balanceError ? (
-                <div className="grid gap-2">
-                  <p className="text-sm text-danger">{uiErrorName(purchase.balanceError)}</p>
-                  <button
-                    className={secondaryButton}
-                    type="button"
-                    disabled={purchase.balanceLoading}
-                    onClick={() => void purchase.refreshBalance()}
-                  >
-                    Retry balance
-                  </button>
-                </div>
-              ) : null}
+              <QuoteStatusNotice status={quoteStatus} warning={clock?.state === "warning"} />
+              <RetryableError
+                error={quoteRefreshError}
+                label="Retry quote"
+                onRetry={() => void handleRetryQuote()}
+              />
+              <RetryableError
+                error={purchase.balanceError}
+                label="Retry balance"
+                disabled={purchase.balanceLoading}
+                onRetry={() => void purchase.refreshBalance()}
+              />
               {amountQuote ? (
                 <div className="grid gap-2">
                   {mode === "bytes" ? (
@@ -1267,11 +1213,10 @@ export function BuyWizard() {
                   Need {formatCc(shortfall)} more. Add CC in your wallet, then come back. This app does not take a card payment.
                 </p>
               ) : null}
-              {networkDisconnected ? (
-                <p className="text-sm text-danger">
-                  Wallet is not connected to a Canton network ({networkReason}).
-                </p>
-              ) : null}
+              <NetworkDisconnectedNotice
+                show={networkDisconnected}
+                reason={networkReason}
+              />
               <div className="grid gap-3">
                 <button
                   className={primaryButton}
@@ -1363,21 +1308,12 @@ export function BuyWizard() {
                   align="start"
                 />
               </p>
-              {quoteStatus ? (
-                <p className={`text-sm ${clock?.state === "warning" ? "text-warning" : "text-danger"}`}>
-                  {quoteStatus}
-                </p>
-              ) : null}
-              {quoteRefreshError ? <p className="text-sm text-danger">{uiErrorName(quoteRefreshError)}</p> : null}
-              {quoteRefreshError ? (
-                <button
-                  className={secondaryButton}
-                  type="button"
-                  onClick={() => void handleRetryQuote()}
-                >
-                  Retry quote
-                </button>
-              ) : null}
+              <QuoteStatusNotice status={quoteStatus} warning={clock?.state === "warning"} />
+              <RetryableError
+                error={quoteRefreshError}
+                label="Retry quote"
+                onRetry={() => void handleRetryQuote()}
+              />
               {priceError ? <p className="text-sm text-danger">{priceError}</p> : null}
               <p className="text-sm text-ink">CC spent on traffic does not come back. The traffic stays with that validator.</p>
               <PathMenu value={purchase.pathMode} onChange={purchase.setPathMode} />
@@ -1399,76 +1335,40 @@ export function BuyWizard() {
                   </div>
                 )
               ) : null}
-              {networkDisconnected ? (
-                <p className="text-sm text-danger">
-                  Wallet is not connected to a Canton network ({networkReason}).
-                </p>
-              ) : null}
-              {purchase.submitError ? (
-                <div className="grid gap-2">
-                  <p className="text-sm text-danger">{uiErrorName(purchase.submitError)}</p>
-                  <button
-                    className={secondaryButton}
-                    type="button"
-                    disabled={purchase.preparing || purchase.busy}
-                    onClick={() => {
-                      confirmAfterAssert.current = true;
-                      void assertPurchasePrice();
-                    }}
-                  >
-                    Retry purchase
-                  </button>
-                </div>
-              ) : null}
-              {purchase.balanceError ? (
-                <div className="grid gap-2">
-                  <p className="text-sm text-danger">{uiErrorName(purchase.balanceError)}</p>
-                  <button
-                    className={secondaryButton}
-                    type="button"
-                    disabled={purchase.balanceLoading}
-                    onClick={() => void purchase.refreshBalance()}
-                  >
-                    Retry balance
-                  </button>
-                </div>
-              ) : null}
-              {purchase.contextError ? (
-                <div className="grid gap-2">
-                  <p className="text-sm text-danger">{uiErrorName(purchase.contextError)}</p>
-                  <button
-                    className={secondaryButton}
-                    type="button"
-                    onClick={purchase.retryContext}
-                  >
-                    Retry purchase context
-                  </button>
-                </div>
-              ) : null}
-              {purchase.pathError ? (
-                <div className="grid gap-2">
-                  <p className="text-sm text-danger">{uiErrorName(purchase.pathError)}</p>
-                  <button
-                    className={secondaryButton}
-                    type="button"
-                    onClick={purchase.retryPath}
-                  >
-                    Retry purchase path
-                  </button>
-                </div>
-              ) : null}
-              {partyId && purchase.pathStatus?.transferFactoryProbeError ? (
-                <div className="grid gap-2">
-                  <p className="text-sm text-danger">{uiErrorName(purchase.pathStatus.transferFactoryProbeError)}</p>
-                  <button
-                    className={secondaryButton}
-                    type="button"
-                    onClick={purchase.retryPath}
-                  >
-                    Retry transfer factory
-                  </button>
-                </div>
-              ) : null}
+              <NetworkDisconnectedNotice
+                show={networkDisconnected}
+                reason={networkReason}
+              />
+              <RetryableError
+                error={purchase.submitError}
+                label="Retry purchase"
+                disabled={purchase.preparing || purchase.busy}
+                onRetry={() => {
+                  confirmAfterAssert.current = true;
+                  void assertPurchasePrice();
+                }}
+              />
+              <RetryableError
+                error={purchase.balanceError}
+                label="Retry balance"
+                disabled={purchase.balanceLoading}
+                onRetry={() => void purchase.refreshBalance()}
+              />
+              <RetryableError
+                error={purchase.contextError}
+                label="Retry purchase context"
+                onRetry={purchase.retryContext}
+              />
+              <RetryableError
+                error={purchase.pathError}
+                label="Retry purchase path"
+                onRetry={purchase.retryPath}
+              />
+              <RetryableError
+                error={partyId ? purchase.pathStatus?.transferFactoryProbeError : null}
+                label="Retry transfer factory"
+                onRetry={purchase.retryPath}
+              />
               <label className="flex cursor-pointer items-start gap-2.5 text-sm text-ink">
                 <input
                   className="mt-0.5 size-[18px] accent-accent"
@@ -1531,11 +1431,7 @@ export function BuyWizard() {
                 <span className="status-breathe size-2 shrink-0 rounded-full bg-accent-light shadow-[0_0_8px_rgb(96_165_250/0.75)]" aria-hidden="true" />
                 <span>{purchase.phase ?? "Waiting for wallet"}</span>
               </p>
-              {safeApprovalUrl(purchase.approvalUrl) ? (
-                <a className={primaryButton} href={safeApprovalUrl(purchase.approvalUrl)!} target="_blank" rel="noreferrer">
-                  Open wallet
-                </a>
-              ) : null}
+              <OpenWalletLink url={purchase.approvalUrl} />
               {purchase.outcomeUnknown && purchase.pendingSubmission ? (
                 <dl className="grid gap-3 rounded-md border border-white/[0.09] bg-surface-sunken p-4">
                   <ReviewRow
@@ -1732,5 +1628,62 @@ function ReviewRow({
         {estimate === "tag" ? <EstimateTag /> : null}
       </dd>
     </div>
+  );
+}
+
+function RetryableError({
+  error,
+  label,
+  disabled,
+  onRetry,
+}: {
+  error: string | null | undefined;
+  label: string;
+  disabled?: boolean;
+  onRetry: () => void;
+}) {
+  if (!error) return null;
+  return (
+    <div className="grid gap-2">
+      <p className="text-sm text-danger">{uiErrorName(error)}</p>
+      <button
+        className={secondaryButton}
+        type="button"
+        disabled={disabled}
+        onClick={onRetry}
+      >
+        {label}
+      </button>
+    </div>
+  );
+}
+
+function QuoteStatusNotice({
+  status,
+  warning,
+}: {
+  status: string | null;
+  warning: boolean;
+}) {
+  if (!status) return null;
+  return (
+    <p className={`text-sm ${warning ? "text-warning" : "text-danger"}`}>
+      {status}
+    </p>
+  );
+}
+
+function NetworkDisconnectedNotice({
+  show,
+  reason,
+}: {
+  show: boolean;
+  reason: string;
+}) {
+  if (!show) return null;
+  return (
+    <p className="text-sm text-danger">
+      Wallet is not connected to a Canton network ({reason}).
+    </p>
   );
 }

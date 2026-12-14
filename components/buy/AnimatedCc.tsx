@@ -1,6 +1,6 @@
 "use client";
 
-import { formatCc } from "@/lib/amount-format";
+import { formatBytes, formatCc } from "@/lib/amount-format";
 
 type AnimatedCcProps = {
   value: number;
@@ -15,5 +15,23 @@ export const AnimatedCc = ({ value, refreshKey }: AnimatedCcProps) => (
     className={refreshKey > 0 ? "cc-reveal inline-block" : "inline-block"}
   >
     {formatCc(value)}
+  </span>
+);
+
+export const AnimatedBytes = ({
+  value,
+  confirmed,
+  reveal,
+}: {
+  value: number;
+  confirmed: boolean;
+  reveal: number;
+}) => (
+  <span
+    key={reveal}
+    className={confirmed ? "cc-reveal inline-block" : "cc-pending inline-block"}
+    aria-busy={confirmed ? undefined : true}
+  >
+    {formatBytes(value)}
   </span>
 );

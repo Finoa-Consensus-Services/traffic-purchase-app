@@ -1,11 +1,17 @@
 import { NextResponse } from "next/server";
 import { fixtureQuote, uiFixturesEnabled } from "@/lib/server/ui-fixtures";
-import { ScanError, bearerFrom, isScanProxy, scanBaseUrl } from "@/lib/scan";
+import { bearerFrom, isScanProxy, scanBaseUrl } from "@/lib/scan";
 import { fetchPricingSnapshot } from "@/lib/purchase/fetch-external-party-config";
-import { probeTrafficPurchaseReceiver } from "@/lib/purchase/probe-receiver";
 import { loadPublicPurchaseInputs } from "@/lib/purchase/public-purchase-inputs";
 import { probeTransferFactory } from "@/lib/purchase/resolve-purchase-path";
-import { pickTrafficReceiverPartyId } from "@/lib/purchase/traffic-receiver";
+import {
+  pickTrafficReceiverPartyId,
+  probeTrafficPurchaseReceiver,
+} from "@/lib/purchase/traffic-receiver";
+import {
+  MAX_IDENTIFIER_LENGTH,
+  scanErrorResponse,
+} from "@/lib/server/api-route";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +25,13 @@ export async function GET(request: Request) {
     const receiver = probeTrafficPurchaseReceiver();
     const senderPartyId =
       new URL(request.url).searchParams.get("senderPartyId")?.trim() || null;
-    if (senderPartyId && senderPartyId.length > 512) {
+    if (senderPartyId && senderPartyId.length > MAX_IDENTIFIER_LENGTH) {
       return NextResponse.json(
-        { ok: false, error: "senderPartyId must be 512 characters or fewer.", proxy: isScanProxy() },
+        {
+          ok: false,
+          error: `senderPartyId must be ${MAX_IDENTIFIER_LENGTH} characters or fewer.`,
+          proxy: isScanProxy(),
+        },
         { status: 400 },
       );
     }
@@ -74,11 +84,6 @@ export async function GET(request: Request) {
       receiver,
     });
   } catch (error) {
-    const status = error instanceof ScanError ? error.status : 502;
-    const message = error instanceof Error ? error.message : "Quote failed";
-    return NextResponse.json(
-      { ok: false, error: message, proxy: isScanProxy() },
-      { status },
-    );
+    return scanErrorResponse(error, "Quote failed", { includeProxy: true });
   }
 }

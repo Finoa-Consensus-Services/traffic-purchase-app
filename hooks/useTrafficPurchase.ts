@@ -73,6 +73,21 @@ function withSynchronizer(path: string, synchronizerId: string) {
   return `${path}?${params.toString()}`;
 }
 
+async function fetchPurchaseContextJson(domainId: string): Promise<PurchaseContext> {
+  const response = await fetch(withSynchronizer("/api/purchase-context", domainId));
+  const body = (await response.json()) as
+    | { ok: true; context: PurchaseContext }
+    | { error?: string };
+  if (!response.ok || !("ok" in body) || !body.ok) {
+    throw new Error(
+      "error" in body && body.error
+        ? body.error
+        : "Purchase context unavailable",
+    );
+  }
+  return body.context;
+}
+
 type Options = {
   domainId: string;
   memberId: string | null;
@@ -132,13 +147,6 @@ export function useTrafficPurchase({
   );
   const [contextRefresh, setContextRefresh] = useState(0);
   const [pathRefresh, setPathRefresh] = useState(0);
-  const reconciliationRef = useRef<{
-    partyId: string;
-    userId?: string;
-    commandId: string;
-    beginExclusive: number;
-    pathLabel: string;
-  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -146,19 +154,9 @@ export function useTrafficPurchase({
     async function load() {
       setContextError(null);
       try {
-        const response = await fetch(withSynchronizer("/api/purchase-context", domainId));
-        const body = (await response.json()) as
-          | { ok: true; context: PurchaseContext }
-          | { error?: string };
-        if (!response.ok || !("ok" in body) || !body.ok) {
-          throw new Error(
-            "error" in body && body.error
-              ? body.error
-              : "Purchase context unavailable",
-          );
-        }
+        const nextContext = await fetchPurchaseContextJson(domainId);
         if (!cancelled) {
-          setContext(body.context);
+          setContext(nextContext);
         }
       } catch (error) {
         if (!cancelled) {
@@ -280,15 +278,6 @@ export function useTrafficPurchase({
     if (next) writeBrowserPendingSubmission(next);
     else clearBrowserPendingSubmission();
     setPendingSubmission(next);
-    reconciliationRef.current = next
-      ? {
-          partyId: next.partyId,
-          userId: next.userId,
-          commandId: next.commandId,
-          beginExclusive: next.beginExclusive,
-          pathLabel: next.pathLabel,
-        }
-      : null;
   }, []);
 
   const finishPending = useCallback(
@@ -314,7 +303,6 @@ export function useTrafficPurchase({
     setSubmitError(null);
     setApprovalUrl(null);
     setOutcomeUnknown(false);
-    reconciliationRef.current = null;
     clearApprovalUrl();
   }, [clearApprovalUrl]);
 
@@ -351,10 +339,7 @@ export function useTrafficPurchase({
     if (!canPurchase || !context || !memberId || !priced || !primaryAccount || !rates) {
       return;
     }
-    const requiredInputCc =
-      resolvedPath === "legacy"
-        ? legacyBuyMemberTrafficInputMinCc(chargedCc ?? priced.cc)
-        : (chargedCc ?? priced.cc);
+    const requiredInputCc = requiredCc ?? priced.cc;
     if (totalCc !== null && requiredInputCc > totalCc) {
       setSubmitError(formatInsufficientAmuletBalance(totalCc, requiredInputCc));
       return;
@@ -371,7 +356,6 @@ export function useTrafficPurchase({
     setCommandId(null);
     setApprovalUrl(null);
     setOutcomeUnknown(false);
-    reconciliationRef.current = null;
     clearApprovalUrl();
     if (previewCc !== null) {
       setBusy(true);
@@ -392,25 +376,13 @@ export function useTrafficPurchase({
         return result as Record<string, unknown>;
       };
       const loadPurchaseContext = async (): Promise<PurchaseContext> => {
-        const ctxResponse = await fetch(
-          withSynchronizer("/api/purchase-context", domainId),
-        );
-        const ctxBody = (await ctxResponse.json()) as
-          | { ok: true; context: PurchaseContext }
-          | { error?: string };
-        if (!ctxResponse.ok || !("ok" in ctxBody) || !ctxBody.ok) {
+        const nextContext = await fetchPurchaseContextJson(domainId);
+        if (domainId && nextContext.synchronizerId !== domainId) {
           throw new Error(
-            "error" in ctxBody && ctxBody.error
-              ? ctxBody.error
-              : "Purchase context unavailable",
+            `Purchase context is for synchronizer ${nextContext.synchronizerId}, not ${domainId}.`,
           );
         }
-        if (domainId && ctxBody.context.synchronizerId !== domainId) {
-          throw new Error(
-            `Purchase context is for synchronizer ${ctxBody.context.synchronizerId}, not ${domainId}.`,
-          );
-        }
-        return ctxBody.context;
+        return nextContext;
       };
 
       const gatedContext = await loadPurchaseContext();
@@ -546,12 +518,7 @@ export function useTrafficPurchase({
         stopSignatureWatch,
       );
 
-      const pathLabel =
-        "usedPath" in outcome && outcome.usedPath === "legacy-fallback"
-          ? " (legacy fallback)"
-          : resolvedPath === "token-standard"
-            ? " (Token Standard)"
-            : " (legacy)";
+      const pathLabel = pendingPathLabel;
       let succeeded = outcome.ok;
       let reportedUpdateId = outcome.ok ? (outcome.updateId ?? null) : null;
       if (!outcome.ok && outcome.safeToRetry) {
@@ -570,22 +537,13 @@ export function useTrafficPurchase({
           reportedUpdateId = found;
           releasePending(null);
         } else {
-          const recorded = {
+          setCommandId(outcome.commandId);
+          setOutcomeUnknown(true);
+          releasePending({
             ...pendingRecord,
             commandId: outcome.commandId,
             pathLabel,
-          };
-          setCommandId(outcome.commandId);
-          setOutcomeUnknown(true);
-          setPendingSubmission(recorded);
-          writeBrowserPendingSubmission(recorded);
-          reconciliationRef.current = {
-            partyId: primaryAccount.partyId,
-            userId: status?.session?.userId,
-            commandId: outcome.commandId,
-            beginExclusive: ledgerOffsetBeforeSubmit,
-            pathLabel,
-          };
+          });
           setPhase(
             "Submission status is unknown. Check your wallet before retrying.",
           );
@@ -661,6 +619,7 @@ export function useTrafficPurchase({
     rates,
     refreshBalance,
     releasePending,
+    requiredCc,
     resolvedPath,
     status,
     totalCc,

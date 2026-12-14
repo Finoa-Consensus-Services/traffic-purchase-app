@@ -2,31 +2,50 @@ import { isScanProxy, scanGet, scanPost } from "@/lib/scan";
 import {
   contractDomainId,
   contractPayload,
-  firstOpenRound,
   readFees,
   readRound,
   selectAmuletConfig,
+  selectOpenMiningRoundForPurchase,
+  type TrafficFees,
 } from "@/lib/rules";
-import type { PricingSnapshot } from "@/lib/purchase/pricing-snapshot";
+import type { TrafficRates } from "@/lib/pricing";
 import { validUntilFromRound, type QuoteRound } from "@/lib/purchase/quote-validity";
+import { isRecord, readNumber, readString } from "@/lib/json-guards";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+type PricingQuoteSource = "external-party-config" | "open-mining-round";
 
-function readString(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
+export type PricingSnapshot = {
+  quoteSource: PricingQuoteSource;
+  snapshotId: string;
+  rates: TrafficRates;
+  quotedAt: string;
+  fees: TrafficFees;
+  round: QuoteRound | null;
+  domainIds: string[];
+  defaultDomainId: string | null;
+};
 
-function readNumber(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
+export const OPEN_MINING_ROUNDS_POST_BODY = {
+  cached_open_mining_round_contract_ids: [],
+  cached_issuing_round_contract_ids: [],
+} as const;
+
+function resolveSnapshotDomains(
+  sequencers: unknown | null,
+  contractDomain: string | null,
+  activeSynchronizer: string | null,
+): { domainIds: string[]; defaultDomainId: string | null } {
+  const domainIds = domainIdsFromSequencers(sequencers);
+  if (contractDomain && !domainIds.includes(contractDomain)) {
+    domainIds.push(contractDomain);
   }
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
+  const defaultDomainId =
+    (activeSynchronizer && domainIds.includes(activeSynchronizer)
+      ? activeSynchronizer
+      : null) ??
+    domainIds[0] ??
+    activeSynchronizer;
+  return { domainIds, defaultDomainId };
 }
 
 function domainIdsFromSequencers(payload: unknown): string[] {
@@ -111,7 +130,7 @@ export function parseExternalPartyPricingSnapshot(
   let amuletPriceUsd = amuletFromPayload;
   if (isRecord(rounds)) {
     try {
-      const openRound = firstOpenRound(rounds.open_mining_rounds);
+      const openRound = selectOpenMiningRoundForPurchase(rounds.open_mining_rounds);
       round = miningRoundFrom(openRound);
       if (amuletPriceUsd === null || amuletPriceUsd <= 0) {
         amuletPriceUsd = round.amuletPriceUsd;
@@ -123,17 +142,11 @@ export function parseExternalPartyPricingSnapshot(
   if (amuletPriceUsd === null || amuletPriceUsd <= 0) {
     return null;
   }
-  const domainIds = domainIdsFromSequencers(sequencers);
-  const contractDomain = contractDomainId(contract);
-  if (contractDomain && !domainIds.includes(contractDomain)) {
-    domainIds.push(contractDomain);
-  }
-  const defaultDomainId =
-    (fees.activeSynchronizer && domainIds.includes(fees.activeSynchronizer)
-      ? fees.activeSynchronizer
-      : null) ??
-    domainIds[0] ??
-    fees.activeSynchronizer;
+  const { domainIds, defaultDomainId } = resolveSnapshotDomains(
+    sequencers,
+    contractDomainId(contract),
+    fees.activeSynchronizer,
+  );
 
   return {
     quoteSource: "external-party-config",
@@ -165,20 +178,13 @@ export function parseOpenMiningRoundPricingSnapshot(
     : rulesUpdate.amulet_rules_update;
   const config = selectAmuletConfig(contractPayload(rulesContract), now);
   const fees = readFees(config);
-  const openRound = firstOpenRound(rounds.open_mining_rounds);
+  const openRound = selectOpenMiningRoundForPurchase(rounds.open_mining_rounds);
   const round = miningRoundFrom(openRound);
-  const domainIds = domainIdsFromSequencers(sequencers);
-  const contractDomain =
-    contractDomainId(openRound) ?? contractDomainId(rulesContract);
-  if (contractDomain && !domainIds.includes(contractDomain)) {
-    domainIds.push(contractDomain);
-  }
-  const defaultDomainId =
-    (fees.activeSynchronizer && domainIds.includes(fees.activeSynchronizer)
-      ? fees.activeSynchronizer
-      : null) ??
-    domainIds[0] ??
-    fees.activeSynchronizer;
+  const { domainIds, defaultDomainId } = resolveSnapshotDomains(
+    sequencers,
+    contractDomainId(openRound) ?? contractDomainId(rulesContract),
+    fees.activeSynchronizer,
+  );
 
   return {
     quoteSource: "open-mining-round",
@@ -208,14 +214,7 @@ export async function fetchPricingSnapshot(
     try {
       const [externalRules, rounds, sequencers] = await Promise.all([
         scanPost("/v0/external-party-amulet-rules", {}, token),
-        scanPost(
-          "/v0/open-and-issuing-mining-rounds",
-          {
-            cached_open_mining_round_contract_ids: [],
-            cached_issuing_round_contract_ids: [],
-          },
-          token,
-        ),
+        scanPost("/v0/open-and-issuing-mining-rounds", OPEN_MINING_ROUNDS_POST_BODY, token),
         sequencersPromise,
       ]);
       const fromExternal = parseExternalPartyPricingSnapshot(
@@ -240,14 +239,7 @@ export async function fetchPricingSnapshot(
       ])
     : await Promise.all([
         scanPost("/v0/amulet-rules", {}, token),
-        scanPost(
-          "/v0/open-and-issuing-mining-rounds",
-          {
-            cached_open_mining_round_contract_ids: [],
-            cached_issuing_round_contract_ids: [],
-          },
-          token,
-        ),
+        scanPost("/v0/open-and-issuing-mining-rounds", OPEN_MINING_ROUNDS_POST_BODY, token),
         sequencersPromise,
       ]);
 

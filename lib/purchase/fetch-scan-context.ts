@@ -12,15 +12,9 @@ import {
   selectAmuletConfig,
 } from "@/lib/rules";
 import { disclosedFromScanContract } from "@/lib/scan-contract";
+import { OPEN_MINING_ROUNDS_POST_BODY } from "@/lib/purchase/fetch-external-party-config";
 import type { PurchaseContext } from "@/lib/purchase/types";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readString(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
+import { isRecord, readString } from "@/lib/json-guards";
 
 export async function fetchPurchaseContext(
   token: string | undefined,
@@ -36,14 +30,7 @@ export async function fetchPurchaseContext(
   const now = new Date();
   const [rulesUpdate, rounds, migration, dsoPayload] = await Promise.all([
     scanPost("/v0/amulet-rules", {}, token),
-    scanPost(
-      "/v0/open-and-issuing-mining-rounds",
-      {
-        cached_open_mining_round_contract_ids: [],
-        cached_issuing_round_contract_ids: [],
-      },
-      token,
-    ),
+    scanPost("/v0/open-and-issuing-mining-rounds", OPEN_MINING_ROUNDS_POST_BODY, token),
     scanGet("/v0/migrations/last", token),
     scanGet("/v0/dso-party-id", token),
   ]);

@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { ScanError } from "@/lib/scan";
 import { buildTransferChoiceArguments } from "@/lib/purchase/build-transfer-choice-args";
 import { buildTrafficPurchaseMemo } from "@/lib/purchase/memo";
 import { fetchTransferFactoryContextDetailed } from "@/lib/purchase/fetch-transfer-factory";
@@ -7,7 +6,14 @@ import { loadPublicPurchaseInputs } from "@/lib/purchase/public-purchase-inputs"
 import { normalizeMemberId } from "@/lib/validator/normalize-member-id";
 import { tokenStandardCcFromBytes } from "@/lib/pricing";
 import { formatCcAmount } from "@/lib/purchase/token-standard-constants";
-import { pickTrafficReceiverPartyId } from "@/lib/purchase/traffic-receiver";
+import { readNumber } from "@/lib/json-guards";
+import {
+  MAX_IDENTIFIER_LENGTH,
+  parseJsonBody,
+  readBoundedString,
+  scanErrorResponse,
+  validateTrafficReceiverPartyId,
+} from "@/lib/server/api-route";
 
 export const dynamic = "force-dynamic";
 
@@ -21,47 +27,26 @@ type TransferContextBody = {
   inputHoldingCids?: unknown;
 };
 
-const MAX_IDENTIFIER_LENGTH = 512;
 const MAX_HOLDING_CIDS = 50;
 
-function readParty(value: unknown): string | null {
-  return typeof value === "string" &&
-    value.trim().length > 0 &&
-    value.length <= MAX_IDENTIFIER_LENGTH
-    ? value.trim()
-    : null;
-}
-
-function readCcAmount(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-    return value;
-  }
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-  }
-  return null;
+function readPositiveNumber(value: unknown): number | null {
+  const parsed = readNumber(value);
+  return parsed !== null && parsed > 0 ? parsed : null;
 }
 
 export async function POST(request: Request) {
-  let body: TransferContextBody;
-  try {
-    body = (await request.json()) as TransferContextBody;
-  } catch {
-    return NextResponse.json(
-      { ok: false, error: "Body must be JSON" },
-      { status: 400 },
-    );
-  }
+  const parsed = await parseJsonBody<TransferContextBody>(request, "Body must be JSON");
+  if (!parsed.ok) return parsed.response;
+  const { body } = parsed;
 
-  const senderPartyId = readParty(body.senderPartyId);
-  const receiverPartyId = readParty(body.receiverPartyId);
-  const memberIdRaw = readParty(body.memberId);
+  const senderPartyId = readBoundedString(body.senderPartyId);
+  const receiverPartyId = readBoundedString(body.receiverPartyId);
+  const memberIdRaw = readBoundedString(body.memberId);
   const hasSynchronizerOverride =
     body.synchronizerId !== undefined && body.synchronizerId !== null && body.synchronizerId !== "";
-  const synchronizerIdOverride = readParty(body.synchronizerId);
-  const ccAmount = readCcAmount(body.ccAmount);
-  const trafficAmountBytes = readCcAmount(body.trafficAmountBytes);
+  const synchronizerIdOverride = readBoundedString(body.synchronizerId);
+  const ccAmount = readPositiveNumber(body.ccAmount);
+  const trafficAmountBytes = readPositiveNumber(body.trafficAmountBytes);
   if (hasSynchronizerOverride && !synchronizerIdOverride) {
     return NextResponse.json(
       { ok: false, error: "synchronizerId must be a valid identifier." },
@@ -98,16 +83,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const expectedReceiverPartyId = pickTrafficReceiverPartyId();
-  if (receiverPartyId !== expectedReceiverPartyId) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: `receiverPartyId must match the configured traffic-purchase receiver (${expectedReceiverPartyId}).`,
-      },
-      { status: 400 },
-    );
-  }
+  const receiverError = validateTrafficReceiverPartyId(receiverPartyId);
+  if (receiverError) return receiverError;
 
   const memberId = normalizeMemberId(memberIdRaw);
 
@@ -172,9 +149,6 @@ export async function POST(request: Request) {
       pricing: fetched.pricing,
     });
   } catch (error) {
-    const status = error instanceof ScanError ? error.status : 502;
-    const message =
-      error instanceof Error ? error.message : "Transfer context failed";
-    return NextResponse.json({ ok: false, error: message }, { status });
+    return scanErrorResponse(error, "Transfer context failed");
   }
 }

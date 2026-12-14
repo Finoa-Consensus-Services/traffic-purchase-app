@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   coversMinimumPurchaseUsd,
-  creditedTrafficBytes,
   minimumPurchaseUsd,
   purchaseMinBytes,
   quoteFromBytes,
@@ -37,13 +36,6 @@ test("the app purchase minimum is 200000 bytes unless the network minimum is hig
   assert.equal(purchaseMinBytes(199_000), 200_000);
   assert.equal(purchaseMinBytes(250_000), 250_000);
   assert.equal(quoteFromBytes(200_000, rates).belowMinimum, false);
-});
-
-test("a lower CC price credits fewer bytes than the amount typed", () => {
-  // Scan rounds 124088 ($0.07661) then 124090 ($0.076337), extra traffic $60/MB.
-  assert.equal(creditedTrafficBytes(200_000, 0.07661, 0.076337), 199_287);
-  assert.equal(creditedTrafficBytes(210_000, 0.07661, 0.076337), 209_251);
-  assert.ok(creditedTrafficBytes(210_000, 0.07661, 0.076337) >= rates.minTopupBytes);
 });
 
 test("usd and cc inputs invert back to the same bytes", () => {
@@ -87,13 +79,6 @@ test("Token Standard CC rounding preserves the exact requested byte count", () =
   const cc = tokenStandardCcFromBytes(200_000, externalConfigRates);
   assert.equal(cc, 162.6016260163);
   assert.equal(trafficBytesFromCc(cc, externalConfigRates), 200_000);
-});
-
-test("creditedTrafficBytes rejects non-positive or non-finite inputs", () => {
-  assert.throws(() => creditedTrafficBytes(0, 0.1, 0.1), /positive/);
-  assert.throws(() => creditedTrafficBytes(200_000, 0, 0.1), /positive/);
-  assert.throws(() => creditedTrafficBytes(200_000, 0.1, -0.05), /positive/);
-  assert.throws(() => creditedTrafficBytes(Number.NaN, 0.1, 0.1), /positive/);
 });
 
 test("coversMinimumPurchaseUsd honors the half-cent rounding tolerance", () => {

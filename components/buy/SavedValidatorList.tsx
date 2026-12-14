@@ -1,19 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { secondaryButton } from "@/components/buy/button-classes";
 import { useSmoothSize } from "@/components/buy/useSmoothSize";
+import { shortParty } from "@/lib/amount-format";
 import type { SavedValidator } from "@/lib/validator/address-book";
-
-const secondaryButton =
-  "inline-flex h-12 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-surface-elevated px-5 text-sm font-semibold tracking-tight text-ink transition-all duration-150 hover:border-white/25 hover:bg-[#1e293b] active:scale-[0.98] disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink disabled:active:scale-100";
-
-function shortParty(account: string) {
-  const value = account.trim();
-  const start = 6;
-  const end = 4;
-  if (value.length <= start + end + 1) return value;
-  return `${value.slice(0, start)}…${value.slice(-end)}`;
-}
 
 export function SavedValidatorList({
   saved,

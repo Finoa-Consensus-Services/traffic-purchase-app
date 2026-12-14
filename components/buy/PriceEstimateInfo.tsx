@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { POPOVER_SURFACE_CLASS, useOverlayDismiss } from "@/components/buy/useOverlayDismiss";
 
 const PRICE_ESTIMATE_NOTE =
   "Estimated using Canton's protocol CC/USD rate (the median of Super Validator votes recorded on each open mining round, not a market price). Final amounts can shift if a new round opens before execution.";
@@ -46,31 +47,13 @@ export const PriceEstimateInfo = ({
   const tooltipId = useId();
 
   const open = hovered || pinned || focused;
+  const close = useCallback(() => {
+    setPinned(false);
+    setHovered(false);
+    setFocused(false);
+  }, []);
 
-  useEffect(() => {
-    if (!open) return;
-
-    const handlePointerDown = (event: PointerEvent) => {
-      if (rootRef.current?.contains(event.target as Node)) return;
-      setPinned(false);
-      setHovered(false);
-      setFocused(false);
-    };
-
-    const handleDocumentKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setPinned(false);
-      setHovered(false);
-      setFocused(false);
-    };
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleDocumentKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleDocumentKeyDown);
-    };
-  }, [open]);
+  useOverlayDismiss(rootRef, open, close, "pointerdown");
 
   useLayoutEffect(() => {
     if (!open) {
@@ -172,7 +155,7 @@ export const PriceEstimateInfo = ({
           style={shiftX !== 0 ? { transform: `translateX(${shiftX}px)` } : undefined}
           className={`absolute top-full ${alignClass} z-40 w-[min(17.5rem,calc(100vw-1.5rem))] pt-2`}
         >
-          <span className="popover-in block rounded-md border border-white/12 bg-[#131b2b]/95 p-3 text-left text-xs leading-relaxed font-medium tracking-normal break-normal whitespace-normal text-ink backdrop-blur-xl bar-shadow">
+          <span className={`popover-in block p-3 text-left text-xs leading-relaxed font-medium tracking-normal break-normal whitespace-normal text-ink ${POPOVER_SURFACE_CLASS}`}>
             {note}
           </span>
         </span>

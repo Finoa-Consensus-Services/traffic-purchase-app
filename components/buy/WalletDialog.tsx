@@ -2,24 +2,25 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { OpenWalletLink } from "@/components/buy/OpenWalletLink";
+import {
+  ghostButton,
+  primaryButton,
+  secondaryButton as baseSecondaryButton,
+} from "@/components/buy/button-classes";
 import { useSmoothDisclosure } from "@/components/buy/useSmoothDisclosure";
 import { useSmoothSize } from "@/components/buy/useSmoothSize";
 import { SDK_VERSION } from "@canton-network/dapp-sdk";
 import { useDappContext } from "@/components/DappProvider";
 import { useAmuletBalance } from "@/hooks/useAmuletBalance";
-import { LOCAL_PREVIEW_WALLET_ID, isWalletUrl, localPreviewWalletEnabled, safeApprovalUrl } from "@/lib/local-preview";
+import { LOCAL_PREVIEW_WALLET_ID, isWalletUrl, localPreviewWalletEnabled } from "@/lib/local-preview";
 
 const PartyLayerModal = dynamic(
   () => import("@/components/buy/PartyLayerModal").then((mod) => mod.PartyLayerModal),
   { ssr: false },
 );
 
-const primaryButton =
-  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-accent px-5 text-sm font-semibold tracking-tight text-accent-ink btn-primary-shadow transition-colors duration-150 hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink disabled:shadow-none";
-const secondaryButton =
-  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full border border-white/12 bg-surface-elevated px-5 text-sm font-semibold tracking-tight text-ink transition-colors duration-150 hover:border-white/25 hover:bg-[#1e293b] disabled:cursor-not-allowed disabled:border-line disabled:bg-disabled disabled:text-disabled-ink";
-const ghostButton =
-  "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-full px-5 text-sm font-semibold tracking-tight text-ink-muted transition-colors duration-150 hover:text-ink";
+const secondaryButton = `${baseSecondaryButton} w-full`;
 
 export function WalletDialog({
   open,
@@ -33,7 +34,6 @@ export function WalletDialog({
     sync: syncDialogSize,
     cancel: cancelDialogSize,
   } = useSmoothSize<HTMLDialogElement>({ dialog: true });
-  const detailsRef = useRef<HTMLDetailsElement>(null);
   const disclosureBodyRef = useRef<HTMLDivElement>(null);
   const dialogMotion = useMemo(
     () => ({ sync: syncDialogSize, cancel: cancelDialogSize }),
@@ -41,7 +41,6 @@ export function WalletDialog({
   );
   const { expanded, toggle, reset, closePanel } = useSmoothDisclosure(
     dialogRef,
-    detailsRef,
     disclosureBodyRef,
     dialogMotion,
     open,
@@ -273,11 +272,7 @@ export function WalletDialog({
           </button>
         </div>
       ) : null}
-      {safeApprovalUrl(approvalUrl) ? (
-        <a className={primaryButton} href={safeApprovalUrl(approvalUrl)!} target="_blank" rel="noreferrer">
-          Open wallet
-        </a>
-      ) : null}
+      <OpenWalletLink url={approvalUrl} />
     </>
   );
 
@@ -351,7 +346,7 @@ export function WalletDialog({
                 >
                   Connect Wallet
                 </button>
-                <details ref={detailsRef} open={expanded}>
+                <details open={expanded}>
                   <summary
                     className="flex h-12 cursor-pointer list-none items-center justify-center rounded-full border border-white/12 bg-surface-elevated px-5 text-sm font-semibold tracking-tight text-ink transition-colors duration-150 hover:border-white/25 hover:bg-[#1e293b] [&::-webkit-details-marker]:hidden"
                     onClick={toggle}

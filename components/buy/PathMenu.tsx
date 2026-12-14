@@ -1,7 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import type { PathMode } from "@/hooks/useTrafficPurchase";
+import {
+  ChevronIcon,
+  listboxOptionClass,
+  POPOVER_SURFACE_CLASS,
+  useOverlayDismiss,
+} from "@/components/buy/useOverlayDismiss";
 
 const OPTIONS: { value: PathMode; label: string; hint?: string }[] = [
   { value: "token-standard", label: "Token transfer", hint: "Default" },
@@ -20,22 +26,9 @@ export function PathMenu({
   const listId = useId();
   const labelId = useId();
   const current = OPTIONS.find((option) => option.value === value) ?? OPTIONS[0];
+  const close = useCallback(() => setOpen(false), []);
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  useOverlayDismiss(rootRef, open, close);
 
   return (
     <div className="relative" ref={rootRef}>
@@ -55,15 +48,13 @@ export function PathMenu({
           <span className="truncate">{current.label}</span>
           {current.hint ? <span className="text-xs font-medium text-ink-muted">{current.hint}</span> : null}
         </span>
-        <svg className={`h-2 w-3 shrink-0 text-ink-muted transition-transform duration-150 ${open ? "rotate-180" : ""}`} viewBox="0 0 12 8" aria-hidden="true">
-          <path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
+        <ChevronIcon open={open} />
       </button>
       <ul
         id={listId}
         role="listbox"
         aria-label="Purchase path"
-        className={`absolute inset-x-0 top-[calc(100%+0.35rem)] z-30 rounded-md border border-white/12 bg-[#131b2b]/95 p-1 backdrop-blur-xl bar-shadow transition-all duration-150 ease-out ${open ? "translate-y-0 scale-100 opacity-100" : "pointer-events-none -translate-y-1 scale-[0.985] opacity-0"}`}
+        className={`absolute inset-x-0 top-[calc(100%+0.35rem)] z-30 p-1 transition-all duration-150 ease-out ${POPOVER_SURFACE_CLASS} ${open ? "translate-y-0 scale-100 opacity-100" : "pointer-events-none -translate-y-1 scale-[0.985] opacity-0"}`}
       >
         {OPTIONS.map((option) => {
           const selected = option.value === value;
@@ -73,7 +64,7 @@ export function PathMenu({
                 type="button"
                 role="option"
                 aria-selected={selected}
-                className={`flex min-h-10 w-full cursor-pointer items-center justify-between gap-3 rounded-sm px-3 text-left text-sm font-semibold tracking-tight transition-colors duration-150 ${selected ? "bg-accent text-accent-ink" : "text-ink hover:bg-surface-elevated"}`}
+                className={listboxOptionClass(selected)}
                 onClick={() => {
                   onChange(option.value);
                   setOpen(false);

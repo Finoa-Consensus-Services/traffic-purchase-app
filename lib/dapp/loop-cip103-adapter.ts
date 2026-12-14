@@ -25,10 +25,7 @@ import {
 import { wrapProviderFailure } from "@/lib/dapp/errors";
 import { reportWalletSignatureApproval } from "@/lib/dapp/signature-approval";
 import { reportWalletFailure } from "@/lib/dapp/wallet-interaction";
-import {
-  COMPLETIONS_QUERY,
-  COMPLETIONS_RESOURCE,
-} from "@/lib/purchase/ledger-update-id";
+import { normalizeLedgerResourceAndQuery } from "@/lib/purchase/ledger-update-id";
 
 type LoopClient = Pick<typeof loop, "getCip103Provider" | "init">;
 type BrowserStorage = Pick<Storage, "removeItem">;
@@ -71,11 +68,10 @@ type LoopLedgerParams = LedgerApiParams & {
  */
 function ledgerRequestForLoop(params: LedgerApiParams): Cip103LedgerApiRequest {
   const extra = params as LoopLedgerParams;
-  const resource = extra.resource.split("?")[0] ?? extra.resource;
-  const query =
-    resource === COMPLETIONS_RESOURCE
-      ? { ...COMPLETIONS_QUERY, ...(extra.query ?? {}) }
-      : extra.query;
+  const { resource, query } = normalizeLedgerResourceAndQuery(
+    extra.resource,
+    extra.query,
+  );
   return {
     requestMethod: normalizeLedgerMethodLower(extra.requestMethod),
     resource,
