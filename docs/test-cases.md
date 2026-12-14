@@ -6,14 +6,14 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 | Suite | Command | Runner | Files | Test Cases | Runs in CI |
 | --- | --- | --- | ---: | ---: | --- |
-| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 63 | 226 | Yes (every push / PR) |
-| Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 36 | Yes (every push / PR) |
+| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 70 | 282 | Yes (every push / PR) |
+| Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 45 | Yes (every push / PR) |
 
 ---
 
-## 1. Unit Tests — Pricing, Rules & Formatting (`lib/*.test.ts`)
+## 1. Unit Tests, Pricing, Rules & Formatting (`lib/*.test.ts`)
 
-### Pricing (`lib/pricing.test.ts` — 11 cases)
+### Pricing (`lib/pricing.test.ts`, 11 cases)
 | Test Case | Expected Result |
 | --- | --- |
 | 1 MB conversion with proposal formula | `1,000,000` bytes at `$60/MB` and `$0.10/CC` quotes `$60` USD and `600` CC with `belowMinimum: false`. |
@@ -26,7 +26,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | Token Standard decimal rounding | Prices `200,000` bytes from the referenced external config and rounds CC up only at 10-decimal protocol precision so ledger floor-rounding still yields exactly `200,000` bytes. |
 | Invalid `creditedTrafficBytes` inputs | Throws `/positive/` for `<= 0` or `NaN` byte count or CC prices. |
 
-### Scan Rules & Mining Rounds (`lib/rules.test.ts` — 13 cases)
+### Scan Rules & Mining Rounds (`lib/rules.test.ts`, 13 cases)
 | Test Case | Expected Result |
 | --- | --- |
 | Config schedule selection | Picks the latest `futureValues` entry whose timestamp has arrived (supports `{ _1, _2 }`, `{ time, value }`, and `[time, value]` tuple entries); falls back to `initialValue` when all future entries are later. |
@@ -35,7 +35,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | Open mining round selection | Prefers rounds open at `now` with the highest round number; honors a requested `synchronizerId`; throws naming the synchronizer if none exist on it; supports array and keyed-object round maps; falls back to highest round number if all rounds are closed. |
 | Open amulet prices (`listOpenAmuletPrices`) | Returns open-round prices sorted oldest-round first, excluding closed rounds and returning `[]` on invalid input. |
 
-### Scan Client & Contract Normalization (`lib/scan.test.ts`, `lib/scan-contract.test.ts` — 7 cases)
+### Scan Client & Contract Normalization (`lib/scan.test.ts`, `lib/scan-contract.test.ts`, 7 cases)
 | Test Case | Expected Result |
 | --- | --- |
 | Scan URL & proxy detection | Strips trailing slashes; `isScanProxy()` returns `true` only when URL contains `/scan-proxy`. |
@@ -43,7 +43,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | Scan error mapping | Maps 401 to proxy-bearer vs public IP-allowlist guidance, HTML responses to refusal errors, and invalid JSON to `ScanError` with `/non-JSON/`. |
 | Disclosed contract normalization | Unwraps `.contract`, accepts both `snake_case` and `camelCase` fields, decodes percent-encoded `synchronizerId`, falls back to caller's synchronizer ID, and returns `null` when required fields are missing. |
 
-### Formatting, Validation, Links & Errors (`lib/amount-format.test.ts`, `lib/coin.test.ts`, `lib/devnet-banner.test.ts`, `lib/https-transport.test.ts`, `lib/jurisdiction.test.ts`, `lib/lighthouse.test.ts`, `lib/local-preview.test.ts`, `lib/ui-error-name.test.ts`, `lib/validator/normalize-member-id.test.ts` — 17 cases)
+### Formatting, Validation, Links & Errors (`lib/amount-format.test.ts`, `lib/coin.test.ts`, `lib/devnet-banner.test.ts`, `lib/https-transport.test.ts`, `lib/jurisdiction.test.ts`, `lib/lighthouse.test.ts`, `lib/local-preview.test.ts`, `lib/ui-error-name.test.ts`, `lib/validator/normalize-member-id.test.ts`, 17 cases)
 | Module | Expected Result |
 | --- | --- |
 | `amount-format` | Groups thousands while preserving typed decimals, strips leading zeros and non-numeric chars, parses grouped strings (returning `NaN` for invalid/`Infinity`), and formats `CC` and `USD` to 2 decimals. |
@@ -57,7 +57,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 | `ui-error-name` | Extracts short error names from JSON `{ "error": "Name: detail" }` bodies, handles plain Scan dumps (`"Scan 502 on ..."`), returns `"ScanError"` on empty dumps, and preserves plain messages. |
 | `normalize-member-id` | Prefixes bare participant IDs with `PAR::`, leaves `PAR::` and `MED::` unchanged, and distinguishes member prefixes from party IDs. |
 
-### Validator address book (`lib/validator/address-book.test.ts` — 10 cases)
+### Validator address book (`lib/validator/address-book.test.ts`, 10 cases)
 
 | Test Case | Expected Result |
 | --- | --- |
@@ -70,7 +70,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 2. Unit Tests — Wallet / CIP-0103 dApp Layer (`lib/dapp/*.test.ts` — 86 cases)
+## 2. Unit Tests, Wallet / CIP-0103 dApp Layer (`lib/dapp/*.test.ts`, 86 cases)
 
 | File | Scenarios Covered | Expected Result |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 3. Unit Tests — Traffic Purchase Pipeline (`lib/purchase/*.test.ts` — 81 cases)
+## 3. Unit Tests, Traffic Purchase Pipeline (`lib/purchase/*.test.ts`, 81 cases)
 
 | File | Scenarios Covered | Expected Result |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 4. Unit Tests — Server Auth, Confirmation & Local Fixtures (`lib/server/*.test.ts` — 13 cases)
+## 4. Unit Tests, Server Auth, Confirmation & Local Fixtures (`lib/server/*.test.ts`, 13 cases)
 
 | File | Scenarios Covered | Expected Result |
 | --- | --- | --- |
@@ -128,7 +128,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 5. API Route Unit Tests (`app/api/**/route.test.ts` — 15 cases)
+## 5. API Route Unit Tests (`app/api/**/route.test.ts`, 15 cases)
 
 | Route | Scenarios Covered | Expected Result |
 | --- | --- | --- |
@@ -142,7 +142,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 6. Browser E2E Tests (`e2e/buy.spec.ts` — 36 cases)
+## 6. Browser E2E Tests (`e2e/buy.spec.ts`, 45 cases)
 
 Runs against the local Next.js app (`http://localhost:3107/buy`) with `APP_NETWORK=devnet`, using a mocked CIP-0103 browser extension wallet (`e2e/wallet.ts`) and mocked `/api/**` routes (`e2e/network.ts`). Devnet opens PartyLayer first. The current wallet list stays under **Other connection methods**.
 
@@ -184,3 +184,11 @@ Runs against the local Next.js app (`http://localhost:3107/buy`) with `APP_NETWO
 | 34 | Unknown submission reconciles safely | An ambiguous post-submit error stays on Processing with **Check status** and no resubmit action; ledger reconciliation completes it without sending a second wallet request. |
 | 35 | PartyLayer connection refusal shows its phase | A wallet backend returning `isConnected: false` leaves the account disconnected and displays a sanitized **Wallet connection failed** diagnostic beside PartyLayer's error. |
 | 36 | Saved validator stays, and can be renamed, reused, and removed | Finding a validator shows Allowance and Available on one line, omits Purchased, and shows the participant id only once. Saving it keeps the name after reload. Renaming it, choosing it, and removing it runs Find from the saved id and leaves the address book empty after another reload. |
+| 37 | Header actions and progress rail keep navigation explicit and safe | Home link targets `https://devnet.trafficpurchase.cc/`, completed steps remain clickable backward without clearing state, and future steps stay disabled. |
+| 38 | Selected validator stage fits a laptop viewport without scrolling | At `1512x820` with a production-length Canton validator ID, the selected validator card fits without vertical document scroll. |
+| 39 | Other connection methods disclosure grows downward without jumping | Expanding **Other connection methods** grows the dialog smoothly downward while keeping the dialog header edge steady. |
+| 40 | Tall connection list eases up just enough to stay on screen | When expanded methods exceed bottom viewport room, the dialog shifts up only as far as needed to remain within viewport margins. |
+| 41 | Wallet dialog stays stable across clamping, idle ticks, collapse, and resize | Opening the add-wallet form, quote ticks, collapsing the disclosure, and resizing the viewport keep the dialog clamped and centered without layout jumps. |
+| 42 | Switching wallets disconnects before PartyLayer reconnects | Clicking **Switch wallet** clears the active session cleanly before opening PartyLayer for the next connection. |
+| 43 | Wallet picker hides review errors until it closes | Opening the wallet connect flow from Review suppresses stale review errors until the picker finishes. |
+| 44 | Dropped wallet on Review stays inside the card | Losing a wallet connection on Review keeps the user on the Review card with recovery actions rather than discarding the purchase context. |
