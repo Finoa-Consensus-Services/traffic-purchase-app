@@ -12,14 +12,17 @@ export function SiteFooter({ contained = false }: { contained?: boolean }) {
     ? "flex flex-wrap items-center justify-between gap-3"
     : "mx-auto flex w-[min(68rem,calc(100%-2rem))] flex-wrap items-center justify-between gap-3";
   return (
-    <footer className="border-t border-line py-5 text-xs text-ink-muted">
+    <footer className="border-t border-white/[0.07] py-5 text-xs text-ink-muted">
       <div className={wrap}>
-        <p>Open source reference</p>
+        <p className="font-mono tracking-tight text-ink-muted">Open source reference</p>
         <nav aria-label="Legal">
-          <ul className="flex flex-wrap gap-3">
+          <ul className="flex flex-wrap gap-4">
             {links.map(([label, href]) => (
               <li key={href}>
-                <Link href={href} className="text-primary no-underline hover:underline">
+                <Link
+                  href={href}
+                  className="text-ink-muted no-underline transition-colors hover:text-accent-light hover:underline"
+                >
                   {label}
                 </Link>
               </li>

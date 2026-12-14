@@ -25,10 +25,11 @@ export const DevnetBanner = () => {
   return (
     <p
       ref={bannerRef}
-      className="sticky top-0 z-50 flex min-h-11 items-center justify-center bg-primary-deep px-4 py-2 text-center text-sm leading-snug font-bold text-white"
+      className="sticky top-0 z-50 flex min-h-11 items-center justify-center gap-2.5 border-b border-warning/20 bg-[#0b0f18]/95 px-4 py-2 text-center text-sm leading-snug font-medium text-amber-200/95 backdrop-blur-md"
       role="note"
     >
-      Devnet: testing only. Connect a Devnet wallet. Purchases here have no value.
+      <span className="status-breathe size-2 shrink-0 rounded-full bg-warning shadow-[0_0_8px_rgb(251_191_36/0.6)]" aria-hidden="true" />
+      <span>Devnet: testing only. Connect a Devnet wallet. Purchases here have no value.</span>
     </p>
   );
 };
