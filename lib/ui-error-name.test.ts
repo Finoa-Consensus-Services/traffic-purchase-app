@@ -33,3 +33,10 @@ test("uiErrorName handles non-JSON Scan dumps and empty details", () => {
     "{not valid json",
   );
 });
+
+test("uiErrorName replaces raw HTML-as-JSON parse errors with a user-facing message", () => {
+  assert.equal(
+    uiErrorName('Unexpected token \'<\', "<!DOCTYPE "... is not valid JSON'),
+    "The service returned an unexpected response. Please try again.",
+  );
+});

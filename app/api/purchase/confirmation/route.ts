@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { isTrafficPurchaseMemo } from "@/lib/purchase/memo";
-import { pickTrafficReceiverPartyId } from "@/lib/purchase/traffic-receiver";
+import {
+  MAX_IDENTIFIER_LENGTH,
+  parseJsonBody,
+  readBoundedString,
+  validateTrafficReceiverPartyId,
+} from "@/lib/server/api-route";
 import {
   findLoopDataPurchaseUpdateId,
   type LoopDataPurchase,
@@ -10,26 +15,16 @@ export const dynamic = "force-dynamic";
 
 type ConfirmationBody = Partial<Record<keyof LoopDataPurchase, unknown>>;
 
-const readString = (value: unknown, maxLength: number): string | null =>
-  typeof value === "string" &&
-  value.trim().length > 0 &&
-  value.length <= maxLength
-    ? value.trim()
-    : null;
-
 export async function POST(request: Request) {
-  let body: ConfirmationBody;
-  try {
-    body = (await request.json()) as ConfirmationBody;
-  } catch {
-    return NextResponse.json({ ok: false, error: "Body must be JSON." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody<ConfirmationBody>(request, "Body must be JSON.");
+  if (!parsed.ok) return parsed.response;
+  const { body } = parsed;
 
-  const senderPartyId = readString(body.senderPartyId, 512);
-  const receiverPartyId = readString(body.receiverPartyId, 512);
-  const amount = readString(body.amount, 128);
-  const memo = readString(body.memo, 2_048);
-  const submittedAfter = readString(body.submittedAfter, 64);
+  const senderPartyId = readBoundedString(body.senderPartyId);
+  const receiverPartyId = readBoundedString(body.receiverPartyId);
+  const amount = readBoundedString(body.amount, 128);
+  const memo = readBoundedString(body.memo, 2_048);
+  const submittedAfter = readBoundedString(body.submittedAfter, 64);
   const rawInputHoldingCids = body.inputHoldingCids;
   const rawInputHoldingCount = Array.isArray(rawInputHoldingCids)
     ? rawInputHoldingCids.length
@@ -37,7 +32,9 @@ export async function POST(request: Request) {
   const inputHoldingCids = Array.isArray(rawInputHoldingCids)
     ? rawInputHoldingCids.filter(
         (value): value is string =>
-          typeof value === "string" && value.length > 0 && value.length <= 512,
+          typeof value === "string" &&
+          value.length > 0 &&
+          value.length <= MAX_IDENTIFIER_LENGTH,
       )
     : null;
   const submittedAt = submittedAfter ? Date.parse(submittedAfter) : NaN;
@@ -65,16 +62,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const expectedReceiverPartyId = pickTrafficReceiverPartyId();
-  if (receiverPartyId !== expectedReceiverPartyId) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: `receiverPartyId must match the configured traffic-purchase receiver (${expectedReceiverPartyId}).`,
-      },
-      { status: 400 },
-    );
-  }
+  const receiverError = validateTrafficReceiverPartyId(receiverPartyId);
+  if (receiverError) return receiverError;
 
   try {
     const updateId = await findLoopDataPurchaseUpdateId(

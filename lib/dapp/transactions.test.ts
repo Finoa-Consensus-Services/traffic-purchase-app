@@ -10,7 +10,6 @@ import type {
 import { subscribeWalletSignatureApproval } from "./signature-approval";
 import {
   submitPrepareExecute,
-  submitPrepareExecuteWithLegacyFallback,
   type SubmitProvider,
 } from "./transactions";
 
@@ -291,49 +290,6 @@ test("submitPrepareExecute cleans up listener on prepareExecute rejection and su
   if (!noProvider.ok) {
     assert.match(noProvider.message, /Connect a wallet/);
   }
-});
-
-test("submitPrepareExecuteWithLegacyFallback retries legacy only on unsupported operations", async () => {
-  const legacyParams: PrepareExecuteParams = { commandId: "cmd-legacy", commands: [] };
-
-  let calls = 0;
-  const unsupported = createMockProvider(async (params, emit) => {
-    calls += 1;
-    if (calls === 1) {
-      throw providerErrors.unsupportedMethod("TransferFactory unsupported");
-    }
-    emit({
-      status: "executed",
-      commandId: params.commandId,
-      payload: { updateId: "1220legacy", completionOffset: 2 },
-    } as TxChangedEvent);
-  });
-
-  const fallback = await submitPrepareExecuteWithLegacyFallback(
-    baseParams,
-    legacyParams,
-    remoteStatus,
-    { provider: unsupported.provider },
-  );
-  assert.equal(fallback.ok, true);
-  assert.equal(fallback.usedPath, "legacy-fallback");
-  assert.equal(calls, 2);
-
-  let userRejectCalls = 0;
-  const userReject = createMockProvider(async () => {
-    userRejectCalls += 1;
-    throw providerErrors.userRejectedRequest("User clicked cancel");
-  });
-
-  const noFallback = await submitPrepareExecuteWithLegacyFallback(
-    baseParams,
-    legacyParams,
-    remoteStatus,
-    { provider: userReject.provider },
-  );
-  assert.equal(noFallback.ok, false);
-  assert.equal(noFallback.usedPath, "primary");
-  assert.equal(userRejectCalls, 1);
 });
 
 test("only a signed event that carries a signature reports wallet approval", async () => {

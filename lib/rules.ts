@@ -1,30 +1,11 @@
+import { isRecord, readNumber, readString, type JsonRecord } from "@/lib/json-guards";
+
 export type TrafficFees = {
   extraTrafficPriceUsdPerMb: number;
   minTopupBytes: number;
   baseRateBurstBytes: number | null;
   activeSynchronizer: string | null;
 };
-
-type JsonRecord = Record<string, unknown>;
-
-function isRecord(value: unknown): value is JsonRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readNumber(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
-}
-
-function readString(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
 
 export function readFees(config: unknown): TrafficFees {
   if (!isRecord(config)) {
@@ -247,35 +228,6 @@ export function selectOpenMiningRoundForPurchase(
   return candidates.reduce((best, entry) =>
     roundNumberFromEntry(entry) >= roundNumberFromEntry(best) ? entry : best,
   );
-}
-
-export function firstOpenRound(openMiningRounds: unknown): unknown {
-  return selectOpenMiningRoundForPurchase(openMiningRounds);
-}
-
-/** Amulet prices of rounds open at `now`, oldest round first. */
-export function listOpenAmuletPrices(openMiningRounds: unknown, now = new Date()): number[] {
-  let entries: unknown[];
-  try {
-    entries = openRoundEntries(openMiningRounds);
-  } catch {
-    return [];
-  }
-  const openNow = entries.filter((entry) => isRoundOpenAt(entry, now));
-  const candidates = openNow.length > 0 ? openNow : entries;
-  return candidates
-    .flatMap((entry) => {
-      if (!isRecord(entry)) return [];
-      const contract = isRecord(entry.contract) ? entry.contract : entry;
-      try {
-        return [{ round: roundNumberFromEntry(entry), price: readRound(contract).amuletPriceUsd }];
-      } catch {
-        return [];
-      }
-    })
-    .filter((row) => row.price > 0)
-    .sort((left, right) => left.round - right.round)
-    .map((row) => row.price);
 }
 
 export function contractDomainId(contract: unknown): string | null {

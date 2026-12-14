@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  firstOpenRound,
-  listOpenAmuletPrices,
   readFees,
   readRound,
   selectAmuletConfig,
@@ -158,7 +156,7 @@ test("readRound keeps the tick duration that bounds the CC price", () => {
 });
 
 test("reads the first contract from a scan-proxy round array", () => {
-  const round = firstOpenRound([
+  const round = selectOpenMiningRoundForPurchase([
     {
       domain_id: "global-domain::abc",
       contract: {
@@ -188,24 +186,6 @@ test("falls back to the initial config when every future value is later", () => 
   );
   assert.equal(fees.extraTrafficPriceUsdPerMb, 60);
   assert.equal(fees.activeSynchronizer, "sync::initial");
-});
-
-test("listOpenAmuletPrices returns open rounds oldest first", () => {
-  const round = (number: string, price: string) => ({
-    contract: {
-      payload: {
-        round: { number },
-        amuletPrice: price,
-        opensAt: "2026-01-01T00:00:00Z",
-        targetClosesAt: "2099-01-01T00:00:00Z",
-      },
-    },
-  });
-  const prices = listOpenAmuletPrices(
-    [round("12", "0.076337"), round("11", "0.076498"), round("10", "0.07661")],
-    new Date("2026-11-23T14:00:00Z"),
-  );
-  assert.deepEqual(prices, [0.07661, 0.076498, 0.076337]);
 });
 
 test("selectAmuletConfig accepts tuple [time, value] schedule entries", () => {
@@ -290,32 +270,4 @@ test("selectOpenMiningRoundForPurchase reads keyed-object round maps and falls b
     new Date("2026-11-23T00:00:00Z"),
   );
   assert.equal(readRound(picked).round, "6");
-});
-
-test("listOpenAmuletPrices excludes closed rounds and returns empty on invalid input", () => {
-  const closed = {
-    contract: {
-      payload: {
-        round: { number: "9" },
-        amuletPrice: "0.09",
-        opensAt: "2020-01-01T00:00:00Z",
-        targetClosesAt: "2020-01-02T00:00:00Z",
-      },
-    },
-  };
-  const open = {
-    contract: {
-      payload: {
-        round: { number: "10" },
-        amuletPrice: "0.08",
-        opensAt: "2026-01-01T00:00:00Z",
-        targetClosesAt: "2099-01-01T00:00:00Z",
-      },
-    },
-  };
-  assert.deepEqual(
-    listOpenAmuletPrices([closed, open], new Date("2026-11-23T00:00:00Z")),
-    [0.08],
-  );
-  assert.deepEqual(listOpenAmuletPrices(null), []);
 });

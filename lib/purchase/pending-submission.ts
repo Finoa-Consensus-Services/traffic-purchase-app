@@ -1,4 +1,5 @@
 import type { PurchaseConfirmationRequest } from "@/lib/purchase/wait-for-purchase-confirmation";
+import { isRecord } from "@/lib/json-guards";
 
 export const PENDING_SUBMISSION_KEY = "traffic-purchase-pending";
 /** Keep looking briefly after the transfer's own executeBefore deadline. */
@@ -30,9 +31,6 @@ type PendingStorage = {
 };
 
 const PATHS = new Set<PendingSubmissionPath>(["token-standard", "legacy"]);
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isConfirmation = (value: unknown): value is PurchaseConfirmationRequest => {
   if (!isRecord(value)) return false;

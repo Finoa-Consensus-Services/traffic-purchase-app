@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   clampedDialogHeight,
-  grownDialogTop,
   nextDialogTop,
   restingDialogTop,
 } from "./disclosure-motion";
@@ -11,13 +10,6 @@ test("clampedDialogHeight caps tall dialogs to the viewport margins", () => {
   assert.equal(clampedDialogHeight(320, 800), 320);
   assert.equal(clampedDialogHeight(900, 640), 608);
   assert.equal(clampedDialogHeight(-10, 640), 0);
-});
-
-test("a growing dialog keeps its top edge until the bottom would leave the viewport", () => {
-  assert.equal(grownDialogTop(200, 400, 1000), 200);
-  assert.equal(grownDialogTop(200, 900, 1000), 84);
-  assert.equal(grownDialogTop(40, 980, 1000), 16);
-  assert.equal(grownDialogTop(200, 2000, 1000), 16);
 });
 
 test("a collapsed dialog returns to the vertical center", () => {

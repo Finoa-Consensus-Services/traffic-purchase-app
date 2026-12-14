@@ -1,14 +1,7 @@
 import { buildTransferChoiceArguments } from "@/lib/purchase/build-transfer-choice-args";
 import { fetchTransferFactoryPayload } from "@/lib/purchase/fetch-transfer-factory";
 import { readFees, selectAmuletConfig } from "@/lib/rules";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readString(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
+import { isRecord, readString } from "@/lib/json-guards";
 
 export type RegistryReference = {
   dsoPartyId: string;

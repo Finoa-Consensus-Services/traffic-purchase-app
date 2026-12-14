@@ -10,12 +10,18 @@ import {
   HOLDING_INTERFACE_ID,
   listAmuletHoldings,
   listLegacyInputAmuletHoldings,
+  readCoin,
   selectInputAmuletCids,
   selectLegacyInputAmuletCids,
   totalAmuletBalanceCc,
 } from "./amulet-ledger";
 
 const fixtureDir = path.dirname(fileURLToPath(import.meta.url));
+
+test("readCoin parses Scan decimal strings", () => {
+  assert.equal(readCoin("235169.4182689366"), 235169.4182689366);
+  assert.equal(readCoin("0.0000000000"), 0);
+});
 
 test("amuletAmountFromContract reads holding interface view", () => {
   const amount = amuletAmountFromContract({

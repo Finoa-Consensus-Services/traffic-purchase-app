@@ -1,6 +1,7 @@
 import { isLedgerUpdateId } from "@/lib/purchase/ledger-update-id";
-
-type JsonRecord = Record<string, unknown>;
+import { readJsonBody } from "@/lib/http-json";
+import { cantonNetworkFromEnv } from "@/lib/purchase/network-info";
+import { isRecord, readString as asString } from "@/lib/json-guards";
 
 export type LoopDataPurchase = {
   senderPartyId: string;
@@ -16,12 +17,6 @@ type LoopDataTransactionSummary = {
   record_time?: unknown;
   choice?: unknown;
 };
-
-const isRecord = (value: unknown): value is JsonRecord =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const asString = (value: unknown): string | null =>
-  typeof value === "string" && value.length > 0 ? value : null;
 
 const asStringArray = (value: unknown): string[] | null =>
   Array.isArray(value) && value.every((item) => typeof item === "string")
@@ -60,13 +55,9 @@ export const loopDataBaseUrl = (
   const configured = env.LOOP_DATA_BASE_URL?.trim().replace(/\/+$/, "");
   if (configured) return configured;
 
-  const networkHint = `${env.APP_NETWORK ?? ""} ${env.SCAN_BASE_URL ?? ""}`.toLowerCase();
-  if (networkHint.includes("devnet") || networkHint.includes(".dev.")) {
-    return "https://data.devnet.looptech.io";
-  }
-  if (networkHint.includes("testnet") || networkHint.includes(".test.")) {
-    return "https://data.testnet.looptech.io";
-  }
+  const tier = cantonNetworkFromEnv(env);
+  if (tier === "devnet") return "https://data.devnet.looptech.io";
+  if (tier === "testnet") return "https://data.testnet.looptech.io";
   return "https://data.looptech.io";
 };
 
@@ -144,7 +135,10 @@ export const findLoopDataPurchaseUpdateId = async (
   if (!listResponse.ok) {
     throw new Error(`Loop Data returned ${listResponse.status} for party transactions.`);
   }
-  const list = (await listResponse.json()) as unknown;
+  const list = await readJsonBody(listResponse);
+  if (list === null) {
+    throw new Error("Loop Data returned non-JSON for party transactions.");
+  }
   const transactions =
     isRecord(list) && Array.isArray(list.transactions)
       ? (list.transactions as LoopDataTransactionSummary[])
@@ -175,8 +169,8 @@ export const findLoopDataPurchaseUpdateId = async (
     );
     if (!detailResponse.ok) continue;
 
-    const details = (await detailResponse.json()) as unknown;
-    if (!matchingTransferEvent(details, expected)) continue;
+    const details = await readJsonBody(detailResponse);
+    if (!details || !matchingTransferEvent(details, expected)) continue;
     const at = Date.parse(candidate.record_time as string);
     if (!best || at < best.at) best = { updateId, at };
   }

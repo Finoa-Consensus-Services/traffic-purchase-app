@@ -393,10 +393,11 @@ test("wallet dialog stays stable across add-form clamping, idle ticks, collapse,
   await page.setViewportSize({ width: 1280, height: 640 });
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   const dialog = await openWalletDialog(page);
-  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+  await expect(dialog.getByRole("button", { name: "Connect Wallet", exact: true })).toBeEnabled();
   await expect
     .poll(() => dialog.locator("details").evaluate((el) => el.textContent ?? ""))
     .toContain("Console Wallet");
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
 
   const collapsed = await dialog.boundingBox();
   if (!collapsed) throw new Error("collapsed dialog missing");
@@ -1362,4 +1363,54 @@ test("lookup errors show the cleaned Scan error name", async ({ page }) => {
   await findValidator(page, "PAR::");
   await expect(main(page).getByText("Could not decode member ID")).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+});
+
+test("HTML gateway errors on quote and lookup show clean messages and Retry quote recovers", async ({
+  page,
+}) => {
+  await installFakeWallet(page.context(), approvedWallet);
+  await mockPurchaseApis(page, [memberFixture(MEMBER_ID)]);
+
+  let failQuoteWithHtml = true;
+  await page.route("**/api/quote*", async (route) => {
+    if (!failQuoteWithHtml) {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 502,
+      contentType: "text/html; charset=utf-8",
+      body: "<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body>502</body></html>",
+    });
+  });
+
+  await page.goto("/buy");
+  await expect(main(page).getByText("The network quote is unavailable.")).toBeVisible();
+  await expect(main(page).getByText(/Unexpected token|<!DOCTYPE|not valid JSON/i)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Retry quote" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+
+  failQuoteWithHtml = false;
+  await page.getByRole("button", { name: "Retry quote" }).click();
+  await expect(main(page).getByText("The network quote is unavailable.")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Find" })).toBeEnabled();
+
+  await page.route("**/api/lookup", async (route) => {
+    await route.fulfill({
+      status: 502,
+      contentType: "text/html; charset=utf-8",
+      body: "<!DOCTYPE html><html><body>Bad Gateway</body></html>",
+    });
+  });
+  await findValidator(page, MEMBER_ID);
+  await expect(main(page).getByText("Lookup failed")).toBeVisible();
+  await expect(main(page).getByText(/Unexpected token|<!DOCTYPE|not valid JSON/i)).toHaveCount(0);
+
+  await page.unroute("**/api/lookup");
+  await findValidator(page, MEMBER_ID);
+  await expect(main(page).getByText("One validator found.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByLabel("Traffic in bytes")).toHaveValue("200,000");
 });

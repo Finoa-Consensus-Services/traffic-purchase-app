@@ -37,6 +37,7 @@ import {
   waitForPurchaseConfirmation,
 } from "@/lib/purchase/wait-for-purchase-confirmation";
 import { canReadLedgerAccount } from "@/lib/dapp/account-readiness";
+import { extractApiError, isJsonRecord, readJsonBody } from "@/lib/http-json";
 import {
   clearBrowserPendingSubmission,
   executeBeforeFromPrepare,
@@ -71,6 +72,23 @@ function withSynchronizer(path: string, synchronizerId: string) {
   }
   const params = new URLSearchParams({ synchronizerId: id });
   return `${path}?${params.toString()}`;
+}
+
+async function fetchPurchaseContextJson(domainId: string): Promise<PurchaseContext> {
+  const response = await fetch(withSynchronizer("/api/purchase-context", domainId), {
+    cache: "no-store",
+    headers: { accept: "application/json" },
+  });
+  const body = await readJsonBody(response);
+  if (
+    !response.ok ||
+    !isJsonRecord(body) ||
+    body.ok !== true ||
+    !isJsonRecord(body.context)
+  ) {
+    throw new Error(extractApiError(body, "Purchase context unavailable"));
+  }
+  return body.context as PurchaseContext;
 }
 
 type Options = {
@@ -132,13 +150,6 @@ export function useTrafficPurchase({
   );
   const [contextRefresh, setContextRefresh] = useState(0);
   const [pathRefresh, setPathRefresh] = useState(0);
-  const reconciliationRef = useRef<{
-    partyId: string;
-    userId?: string;
-    commandId: string;
-    beginExclusive: number;
-    pathLabel: string;
-  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -146,19 +157,9 @@ export function useTrafficPurchase({
     async function load() {
       setContextError(null);
       try {
-        const response = await fetch(withSynchronizer("/api/purchase-context", domainId));
-        const body = (await response.json()) as
-          | { ok: true; context: PurchaseContext }
-          | { error?: string };
-        if (!response.ok || !("ok" in body) || !body.ok) {
-          throw new Error(
-            "error" in body && body.error
-              ? body.error
-              : "Purchase context unavailable",
-          );
-        }
+        const nextContext = await fetchPurchaseContextJson(domainId);
         if (!cancelled) {
-          setContext(body.context);
+          setContext(nextContext);
         }
       } catch (error) {
         if (!cancelled) {
@@ -182,26 +183,22 @@ export function useTrafficPurchase({
     async function loadPath() {
       setPathError(null);
       try {
-        const headers: HeadersInit = {};
+        const headers: Record<string, string> = {
+          accept: "application/json",
+        };
         if (partyId) {
           headers["x-probe-sender"] = partyId;
         }
         const response = await fetch(
           withSynchronizer("/api/purchase/path-status", domainId),
-          { headers },
+          { cache: "no-store", headers },
         );
-        const body = (await response.json()) as
-          | PathStatusResponse
-          | { error?: string };
-        if (!response.ok || !("ok" in body) || !body.ok) {
-          throw new Error(
-            "error" in body && body.error
-              ? body.error
-              : "Purchase path status unavailable",
-          );
+        const body = await readJsonBody(response);
+        if (!response.ok || !isJsonRecord(body) || body.ok !== true) {
+          throw new Error(extractApiError(body, "Purchase path status unavailable"));
         }
         if (!cancelled) {
-          setPathStatus(body);
+          setPathStatus(body as PathStatusResponse);
         }
       } catch (error) {
         if (!cancelled) {
@@ -280,15 +277,6 @@ export function useTrafficPurchase({
     if (next) writeBrowserPendingSubmission(next);
     else clearBrowserPendingSubmission();
     setPendingSubmission(next);
-    reconciliationRef.current = next
-      ? {
-          partyId: next.partyId,
-          userId: next.userId,
-          commandId: next.commandId,
-          beginExclusive: next.beginExclusive,
-          pathLabel: next.pathLabel,
-        }
-      : null;
   }, []);
 
   const finishPending = useCallback(
@@ -314,7 +302,6 @@ export function useTrafficPurchase({
     setSubmitError(null);
     setApprovalUrl(null);
     setOutcomeUnknown(false);
-    reconciliationRef.current = null;
     clearApprovalUrl();
   }, [clearApprovalUrl]);
 
@@ -351,10 +338,7 @@ export function useTrafficPurchase({
     if (!canPurchase || !context || !memberId || !priced || !primaryAccount || !rates) {
       return;
     }
-    const requiredInputCc =
-      resolvedPath === "legacy"
-        ? legacyBuyMemberTrafficInputMinCc(chargedCc ?? priced.cc)
-        : (chargedCc ?? priced.cc);
+    const requiredInputCc = requiredCc ?? priced.cc;
     if (totalCc !== null && requiredInputCc > totalCc) {
       setSubmitError(formatInsufficientAmuletBalance(totalCc, requiredInputCc));
       return;
@@ -371,7 +355,6 @@ export function useTrafficPurchase({
     setCommandId(null);
     setApprovalUrl(null);
     setOutcomeUnknown(false);
-    reconciliationRef.current = null;
     clearApprovalUrl();
     if (previewCc !== null) {
       setBusy(true);
@@ -392,25 +375,13 @@ export function useTrafficPurchase({
         return result as Record<string, unknown>;
       };
       const loadPurchaseContext = async (): Promise<PurchaseContext> => {
-        const ctxResponse = await fetch(
-          withSynchronizer("/api/purchase-context", domainId),
-        );
-        const ctxBody = (await ctxResponse.json()) as
-          | { ok: true; context: PurchaseContext }
-          | { error?: string };
-        if (!ctxResponse.ok || !("ok" in ctxBody) || !ctxBody.ok) {
+        const nextContext = await fetchPurchaseContextJson(domainId);
+        if (domainId && nextContext.synchronizerId !== domainId) {
           throw new Error(
-            "error" in ctxBody && ctxBody.error
-              ? ctxBody.error
-              : "Purchase context unavailable",
+            `Purchase context is for synchronizer ${nextContext.synchronizerId}, not ${domainId}.`,
           );
         }
-        if (domainId && ctxBody.context.synchronizerId !== domainId) {
-          throw new Error(
-            `Purchase context is for synchronizer ${ctxBody.context.synchronizerId}, not ${domainId}.`,
-          );
-        }
-        return ctxBody.context;
+        return nextContext;
       };
 
       const gatedContext = await loadPurchaseContext();
@@ -430,7 +401,11 @@ export function useTrafficPurchase({
         );
         const tcResponse = await fetch("/api/purchase/transfer-context", {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          cache: "no-store",
+          headers: {
+            accept: "application/json",
+            "content-type": "application/json",
+          },
           body: JSON.stringify({
             senderPartyId: primaryAccount.partyId,
             receiverPartyId,
@@ -441,22 +416,17 @@ export function useTrafficPurchase({
             inputHoldingCids,
           }),
         });
-        const tcBody = (await tcResponse.json()) as
-          | {
-              ok: true;
-              receiverPartyId: string;
-              transferFactory: TransferFactoryContext;
-              choiceArguments: TransferFactoryChoiceArguments;
-              ccAmount: number;
-            }
-          | { error?: string };
-        if (!tcResponse.ok || !("ok" in tcBody) || !tcBody.ok) {
-          throw new Error(
-            "error" in tcBody && tcBody.error
-              ? tcBody.error
-              : "Transfer context failed",
-          );
+        const tcRaw = await readJsonBody(tcResponse);
+        if (!tcResponse.ok || !isJsonRecord(tcRaw) || tcRaw.ok !== true) {
+          throw new Error(extractApiError(tcRaw, "Transfer context failed"));
         }
+        const tcBody = tcRaw as {
+          ok: true;
+          receiverPartyId: string;
+          transferFactory: TransferFactoryContext;
+          choiceArguments: TransferFactoryChoiceArguments;
+          ccAmount: number;
+        };
         if (tcBody.ccAmount !== (chargedCc ?? priced.cc)) {
           throw new Error(QUOTE_ROUND_CHANGED);
         }
@@ -546,12 +516,7 @@ export function useTrafficPurchase({
         stopSignatureWatch,
       );
 
-      const pathLabel =
-        "usedPath" in outcome && outcome.usedPath === "legacy-fallback"
-          ? " (legacy fallback)"
-          : resolvedPath === "token-standard"
-            ? " (Token Standard)"
-            : " (legacy)";
+      const pathLabel = pendingPathLabel;
       let succeeded = outcome.ok;
       let reportedUpdateId = outcome.ok ? (outcome.updateId ?? null) : null;
       if (!outcome.ok && outcome.safeToRetry) {
@@ -570,22 +535,13 @@ export function useTrafficPurchase({
           reportedUpdateId = found;
           releasePending(null);
         } else {
-          const recorded = {
+          setCommandId(outcome.commandId);
+          setOutcomeUnknown(true);
+          releasePending({
             ...pendingRecord,
             commandId: outcome.commandId,
             pathLabel,
-          };
-          setCommandId(outcome.commandId);
-          setOutcomeUnknown(true);
-          setPendingSubmission(recorded);
-          writeBrowserPendingSubmission(recorded);
-          reconciliationRef.current = {
-            partyId: primaryAccount.partyId,
-            userId: status?.session?.userId,
-            commandId: outcome.commandId,
-            beginExclusive: ledgerOffsetBeforeSubmit,
-            pathLabel,
-          };
+          });
           setPhase(
             "Submission status is unknown. Check your wallet before retrying.",
           );
@@ -661,6 +617,7 @@ export function useTrafficPurchase({
     rates,
     refreshBalance,
     releasePending,
+    requiredCc,
     resolvedPath,
     status,
     totalCc,

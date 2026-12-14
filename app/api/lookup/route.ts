@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { fixtureLookup, uiFixturesEnabled } from "@/lib/server/ui-fixtures";
-import { ScanError, bearerFrom, isScanProxy, scanGet } from "@/lib/scan";
+import { bearerFrom, isScanProxy, scanGet } from "@/lib/scan";
+import { isRecord } from "@/lib/json-guards";
+import {
+  MAX_IDENTIFIER_LENGTH,
+  parseJsonBody,
+  scanErrorResponse,
+} from "@/lib/server/api-route";
 import {
   isMemberIdInput,
   normalizeMemberId,
@@ -12,10 +18,6 @@ type LookupBody = {
   query?: unknown;
   domainId?: unknown;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function participantIds(payload: unknown): string[] {
   if (!isRecord(payload) || !Array.isArray(payload.participant_ids)) {
@@ -76,15 +78,10 @@ export async function POST(request: Request) {
     );
   }
   const token = bearerFrom(request);
-  let body: LookupBody;
-  try {
-    body = (await request.json()) as LookupBody;
-  } catch {
-    return NextResponse.json(
-      { ok: false, error: "Lookup body must be JSON" },
-      { status: 400 },
-    );
-  }
+  const parsed = await parseJsonBody<LookupBody>(request, "Lookup body must be JSON");
+  if (!parsed.ok) return parsed.response;
+  const { body } = parsed;
+
   const query = typeof body.query === "string" ? body.query.trim() : "";
   const domainId = typeof body.domainId === "string" ? body.domainId.trim() : "";
   if (!query || !domainId) {
@@ -93,9 +90,12 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  if (query.length > 512 || domainId.length > 512) {
+  if (query.length > MAX_IDENTIFIER_LENGTH || domainId.length > MAX_IDENTIFIER_LENGTH) {
     return NextResponse.json(
-      { ok: false, error: "Participant, party, and synchronizer ids must be 512 characters or fewer" },
+      {
+        ok: false,
+        error: `Participant, party, and synchronizer ids must be ${MAX_IDENTIFIER_LENGTH} characters or fewer`,
+      },
       { status: 400 },
     );
   }
@@ -128,8 +128,6 @@ export async function POST(request: Request) {
       members,
     });
   } catch (error) {
-    const status = error instanceof ScanError ? error.status : 502;
-    const message = error instanceof Error ? error.message : "Lookup failed";
-    return NextResponse.json({ ok: false, error: message }, { status });
+    return scanErrorResponse(error, "Lookup failed");
   }
 }
