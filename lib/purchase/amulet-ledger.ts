@@ -1,6 +1,11 @@
 import type { LedgerApiParams } from "@canton-network/dapp-sdk";
 import { ledgerOffset, unwrapLedgerPayload } from "@/lib/dapp/ledger-response";
-import { readCoin } from "@/lib/coin";
+import { isRecord, readNumber } from "@/lib/json-guards";
+
+/** Parse Canton Coin / decimal string amounts from ledger or Scan payloads. */
+export function readCoin(value: unknown): number {
+  return readNumber(value) ?? 0;
+}
 
 export type LedgerApiFn = (
   params: LedgerApiParams,
@@ -22,10 +27,6 @@ const AMULET_TEMPLATE_IDS = [
   "#splice-amulet:Splice.Amulet:Amulet",
   "Splice.Amulet:Amulet",
 ];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function templateIdString(raw: unknown): string {
   if (typeof raw === "string") {

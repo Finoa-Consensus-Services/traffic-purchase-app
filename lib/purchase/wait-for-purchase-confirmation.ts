@@ -2,6 +2,8 @@ import {
   isLedgerUpdateId,
   resolveSubmittedUpdateId,
 } from "@/lib/purchase/ledger-update-id";
+import { isJsonRecord, readJsonBody } from "@/lib/http-json";
+import { isRecord } from "@/lib/json-guards";
 
 export type PurchaseConfirmationRequest = {
   senderPartyId: string;
@@ -11,9 +13,6 @@ export type PurchaseConfirmationRequest = {
   inputHoldingCids: string[];
   submittedAfter: string;
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Read the Token Standard transfer from the command the wallet actually receives. */
 export const purchaseConfirmationFromPrepare = (
@@ -81,11 +80,9 @@ const waitForNextAttempt = (
   });
 
 /**
- * Confirms a Token Standard purchase when PartyLayer and the wallet callback
- * do not report the ledger update. The first lookup waits so those responses
- * stay the primary result.
+ * Give PartyLayer and the wallet time to report the update before asking Loop Data
+ * as a fallback.
  */
-/** Give PartyLayer and the wallet time to report the update before asking Loop Data. */
 export const PURCHASE_CONFIRMATION_FALLBACK_DELAY_MS = 8_000;
 
 export const waitForPurchaseConfirmation = async (
@@ -107,14 +104,21 @@ export const waitForPurchaseConfirmation = async (
     try {
       const response = await fetcher("/api/purchase/confirmation", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+        },
         body: JSON.stringify(expected),
         cache: "no-store",
         signal: options.signal,
       });
       if (response.ok) {
-        const body = (await response.json()) as { updateId?: unknown };
-        if (typeof body.updateId === "string" && isLedgerUpdateId(body.updateId)) {
+        const body = await readJsonBody(response);
+        if (
+          isJsonRecord(body) &&
+          typeof body.updateId === "string" &&
+          isLedgerUpdateId(body.updateId)
+        ) {
           return body.updateId;
         }
       }

@@ -1,5 +1,6 @@
 import type { LedgerApiParams } from "@canton-network/dapp-sdk";
 import { ledgerOffset, unwrapLedgerPayload } from "@/lib/dapp/ledger-response";
+import { isRecord, readTrimmedString as readString } from "@/lib/json-guards";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -13,14 +14,6 @@ export function isLedgerUpdateId(value: string): boolean {
 export function needsLedgerUpdateLookup(updateId: string | null | undefined): boolean {
   const id = updateId?.trim() ?? "";
   return id.length === 0 || UUID_PATTERN.test(id);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readString(value: unknown): string | null {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
 }
 
 /** Pull the ledger update id for one of the submitted command or submission ids. */
@@ -70,6 +63,22 @@ export const COMPLETIONS_QUERY: Readonly<Record<string, string>> = {
   limit: "100",
   stream_idle_timeout_ms: "500",
 };
+
+/**
+ * Strip any query string from `resource` and restore `COMPLETIONS_QUERY` when
+ * PartyLayer's bridge dropped `query` on `/v2/commands/completions`.
+ */
+export function normalizeLedgerResourceAndQuery(
+  rawResource: string,
+  extraQuery?: Record<string, unknown>,
+): { resource: string; query?: Record<string, unknown> } {
+  const resource = rawResource.split("?")[0] ?? rawResource;
+  const query =
+    resource === COMPLETIONS_RESOURCE
+      ? { ...COMPLETIONS_QUERY, ...(extraQuery ?? {}) }
+      : extraQuery;
+  return { resource, query };
+}
 
 function offsetNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;

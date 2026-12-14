@@ -1,3 +1,5 @@
+import { isRecord } from "@/lib/json-guards";
+
 export const DEFAULT_NETWORK_INFO_URL =
   "https://docs.global.canton.network.sync.global/info";
 
@@ -7,8 +9,19 @@ export const DEVNET_NETWORK_INFO_URL =
 export const TESTNET_NETWORK_INFO_URL =
   "https://docs.test.global.canton.network.sync.global/info";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+export type CantonNetworkTier = "devnet" | "testnet" | "mainnet";
+
+export function cantonNetworkFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): CantonNetworkTier {
+  const networkHint = `${env.APP_NETWORK ?? ""} ${env.SCAN_BASE_URL ?? ""}`.toLowerCase();
+  if (networkHint.includes("devnet") || networkHint.includes(".dev.")) {
+    return "devnet";
+  }
+  if (networkHint.includes("testnet") || networkHint.includes(".test.")) {
+    return "testnet";
+  }
+  return "mainnet";
 }
 
 /** Explicit NETWORK_INFO_URL wins. Otherwise follow the configured network. */
@@ -18,13 +31,9 @@ export function networkInfoUrl(
   const configured = env.NETWORK_INFO_URL?.trim();
   if (configured) return configured;
 
-  const networkHint = `${env.APP_NETWORK ?? ""} ${env.SCAN_BASE_URL ?? ""}`.toLowerCase();
-  if (networkHint.includes("devnet") || networkHint.includes(".dev.")) {
-    return DEVNET_NETWORK_INFO_URL;
-  }
-  if (networkHint.includes("testnet") || networkHint.includes(".test.")) {
-    return TESTNET_NETWORK_INFO_URL;
-  }
+  const tier = cantonNetworkFromEnv(env);
+  if (tier === "devnet") return DEVNET_NETWORK_INFO_URL;
+  if (tier === "testnet") return TESTNET_NETWORK_INFO_URL;
   return DEFAULT_NETWORK_INFO_URL;
 }
 

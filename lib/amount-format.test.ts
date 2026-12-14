@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatCc, formatGroupedAmount, formatUsd, parseAmount } from "./amount-format";
+import {
+  formatBytes,
+  formatCc,
+  formatGroupedAmount,
+  formatTrafficMb,
+  formatUsd,
+  parseAmount,
+  shortParty,
+} from "./amount-format";
 
 test("amount entry groups thousands and keeps a typed decimal", () => {
   assert.equal(formatGroupedAmount("1000000"), "1,000,000");
@@ -20,9 +28,13 @@ test("grouped amounts still parse as numbers", () => {
   assert.equal(Number.isNaN(parseAmount("Infinity")), true);
 });
 
-test("CC and USD amounts group thousands to two decimals", () => {
+test("CC, USD, byte, MB, and party display formatters match UI expectations", () => {
   assert.equal(formatCc(1000023), "1,000,023.00 CC");
   assert.equal(formatCc(600), "600.00 CC");
   assert.equal(formatUsd(12), "12.00 USD");
   assert.equal(formatUsd(1234.5), "1,234.50 USD");
+  assert.equal(formatBytes(1_000_000.4), "1,000,000 bytes");
+  assert.equal(formatTrafficMb(1_500_000), "1.5 MB");
+  assert.equal(shortParty("alice::1220abcdef1234ef"), "alice:…34ef");
+  assert.equal(shortParty("short::id"), "short::id");
 });

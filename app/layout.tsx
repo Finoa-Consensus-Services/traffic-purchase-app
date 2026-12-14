@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, Inter } from "next/font/google";
+import { Geist_Mono, Inter } from "next/font/google";
 import { connection } from "next/server";
 import { ClientProviders } from "@/components/ClientProviders";
 import { DevnetBanner } from "@/components/site/DevnetBanner";
@@ -9,14 +9,14 @@ import "./globals.css";
 
 const inter = Inter({
   subsets: ["latin"],
-  weight: ["500", "600", "700"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-inter",
 });
 
-const plex = IBM_Plex_Mono({
+const geistMono = Geist_Mono({
   subsets: ["latin"],
-  weight: ["500"],
-  variable: "--font-ibm-plex-mono",
+  weight: ["400", "500", "600"],
+  variable: "--font-geist-mono",
 });
 
 export const metadata: Metadata = {
@@ -47,10 +47,10 @@ export default async function RootLayout({
   return (
     <html
       lang="en-GB"
-      className={`${inter.variable} ${plex.variable}`}
+      className={`${inter.variable} ${geistMono.variable}`}
       style={showDevnetBanner ? ({ "--banner-h": "2.75rem" } as CSSProperties) : undefined}
     >
-      <body className="font-sans">
+      <body className="bg-canvas font-sans text-ink">
         {showDevnetBanner ? <DevnetBanner /> : null}
         <ClientProviders
           appOrigin={configuredAppOrigin()}

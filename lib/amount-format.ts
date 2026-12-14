@@ -29,3 +29,19 @@ export function formatUsd(value: number) {
     maximumFractionDigits: 2,
   }).format(value)} USD`;
 }
+
+export function formatBytes(value: number) {
+  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.round(value))} bytes`;
+}
+
+export function formatTrafficMb(bytes: number) {
+  return `${(bytes / 1_000_000).toLocaleString("en-US", { maximumFractionDigits: 3 })} MB`;
+}
+
+export function shortParty(account: string) {
+  const value = account.trim();
+  const start = 6;
+  const end = 4;
+  if (value.length <= start + end + 1) return value;
+  return `${value.slice(0, start)}…${value.slice(-end)}`;
+}

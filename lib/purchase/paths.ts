@@ -1,4 +1,4 @@
-import type { TrafficPurchaseReceiverProbe } from "@/lib/purchase/probe-receiver";
+import type { TrafficPurchaseReceiverProbe } from "@/lib/purchase/traffic-receiver";
 
 export type PurchasePath = "token-standard" | "legacy";
 

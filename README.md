@@ -38,7 +38,7 @@ npm run gitleaks    # secret scan (requires gitleaks 8.30+ CLI)
 
 ## Purchase minimum & quote validity
 
-The buy form enforces a minimum of **200,000 bytes** (or higher if Scan's `minTopupAmount` increases) — `$12.00` at `$60/MB`. Because Token Standard transfers price CC against the active mining round, the app tracks the round tick end (`opensAt + tickDuration`), warns under 60 seconds, pauses buying during the final 10 seconds before a price update, and re-quotes on Review and Confirm.
+The buy form enforces a minimum of **200,000 bytes** (or higher if Scan's `minTopupAmount` increases), about `$12.00` at `$60/MB`. Because Token Standard transfers price CC against the active mining round, the app tracks the round tick end (`opensAt + tickDuration`), warns under 60 seconds, pauses buying during the final 10 seconds before a price update, and re-quotes on Review and Confirm.
 
 ## Deploy
 
@@ -51,9 +51,12 @@ docker run --rm -p 3000:3000 --env-file .env.local traffic-purchase-app
 
 ## Docs
 
-- [docs/test-cases.md](docs/test-cases.md) — unit, API route, and Playwright E2E test catalog
-- [docs/threat-model.md](docs/threat-model.md) — threat model and controls
-- [SECURITY.md](SECURITY.md) — how to report a vulnerability
+- [Live DevNet instance](https://devnet.trafficpurchase.cc/) ([purchase flow](https://app-devnet.trafficpurchase.cc/buy))
+- [docs/wallet-compatibility-matrix.md](docs/wallet-compatibility-matrix.md): M2 three-wallet verification proofs and PartyLayer / CIP-0103 wallet support matrix
+- [docs/security-check-m2.md](docs/security-check-m2.md): M2 internal security assessment and live post-deploy verification
+- [docs/test-cases.md](docs/test-cases.md): unit, API route, and Playwright E2E test catalog
+- [docs/threat-model.md](docs/threat-model.md): threat model and controls
+- [SECURITY.md](SECURITY.md): how to report a vulnerability
 
 Dependency updates are opened by [Dependabot](.github/dependabot.yml) for npm, GitHub Actions, and the Dockerfile.
 

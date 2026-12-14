@@ -13,9 +13,13 @@ import {
   rpcCodeFromProviderError,
 } from "@/lib/dapp/errors";
 import { updateIdFromPartyLayerReceipt } from "@/lib/dapp/party-layer-receipt";
-import { installPopupCapture } from "@/lib/dapp/popup-capture";
 import { reportWalletSignatureApproval } from "@/lib/dapp/signature-approval";
-import { TIMEOUT_MESSAGE, watchTransaction, type TxListener } from "@/lib/dapp/tx-match";
+import {
+  installPopupCapture,
+  TIMEOUT_MESSAGE,
+  watchTransaction,
+  type TxListener,
+} from "@/lib/dapp/tx-match";
 import { errorCodes } from "@canton-network/core-rpc-errors";
 
 export type SubmitResult =
@@ -127,33 +131,6 @@ function failure(
     safeToRetry: kind !== "unknown",
     submitted: submitted && !rejected && !unsupported,
   };
-}
-
-export type PrepareExecuteAttemptResult = SubmitResult & {
-  usedPath?: "primary" | "legacy-fallback";
-};
-
-export async function submitPrepareExecuteWithLegacyFallback(
-  primary: PrepareExecuteParams,
-  legacy: PrepareExecuteParams | null,
-  status: StatusEvent | null,
-  options?: SubmitOptions,
-): Promise<PrepareExecuteAttemptResult> {
-  const primaryOutcome = await submitPrepareExecute(primary, status, options);
-  if (primaryOutcome.ok || !legacy) {
-    return { ...primaryOutcome, usedPath: "primary" };
-  }
-  if (
-    primaryOutcome.code !== errorCodes.provider.unsupportedMethod &&
-    !primaryOutcome.message.toLowerCase().includes("not support")
-  ) {
-    return { ...primaryOutcome, usedPath: "primary" };
-  }
-  dappWarn("purchase", "primary prepare failed; retrying legacy BuyMemberTraffic", {
-    message: primaryOutcome.message,
-  });
-  const legacyOutcome = await submitPrepareExecute(legacy, status, options);
-  return { ...legacyOutcome, usedPath: "legacy-fallback" };
 }
 
 type Raced =

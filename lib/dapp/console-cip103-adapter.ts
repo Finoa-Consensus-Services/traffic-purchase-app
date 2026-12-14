@@ -17,10 +17,8 @@ import {
 import { wrapProviderFailure } from "@/lib/dapp/errors";
 import { reportWalletSignatureApproval } from "@/lib/dapp/signature-approval";
 import { reportWalletFailure } from "@/lib/dapp/wallet-interaction";
-import {
-  COMPLETIONS_QUERY,
-  COMPLETIONS_RESOURCE,
-} from "@/lib/purchase/ledger-update-id";
+import { isRecord } from "@/lib/json-guards";
+import { normalizeLedgerResourceAndQuery } from "@/lib/purchase/ledger-update-id";
 
 type ConsoleRequest = { method: string; params?: unknown };
 
@@ -54,9 +52,6 @@ const CONSOLE_CAPABILITIES: CapabilityKey[] = [
   "submitTransaction",
   "ledgerApi",
 ];
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isConsoleProvider = (value: unknown): value is ConsoleProvider =>
   isRecord(value) && typeof value.request === "function";
@@ -211,11 +206,10 @@ export function consoleLedgerFields(
   accessToken: string,
 ): Record<string, unknown> {
   const extra = params as LedgerRequest;
-  const resource = extra.resource.split("?")[0] ?? extra.resource;
-  const query =
-    resource === COMPLETIONS_RESOURCE
-      ? { ...COMPLETIONS_QUERY, ...(extra.query ?? {}) }
-      : extra.query;
+  const { resource, query } = normalizeLedgerResourceAndQuery(
+    extra.resource,
+    extra.query,
+  );
   const method = extra.requestMethod.toUpperCase();
   return {
     requestMethod: method === "GET" || method === "POST" ? method : "POST",
@@ -720,7 +714,7 @@ export class ConsoleCip103Adapter implements WalletAdapter {
     params: LedgerApiParams,
   ): Promise<LedgerApiResult> {
     const network = session.network ?? ctx.network;
-    const resource = params.resource.split("?")[0] ?? params.resource;
+    const { resource } = normalizeLedgerResourceAndQuery(params.resource);
     const method = params.requestMethod.toUpperCase();
 
     // Console's `/api/v1/ledger-api` proxy returns 403 without a signed LEDGER_AUTH
@@ -1023,9 +1017,10 @@ export class ConsoleCip103Adapter implements WalletAdapter {
     return this.buildConnectResult(ctx, account.partyId, reportedNetwork);
   }
 
-  private watchNativeApproval(
-    ctx: AdapterContext,
+  private watchSessionApproval(
     connectPromise: Promise<unknown>,
+    readCurrentSession: () => Promise<AdapterConnectResult | null>,
+    subscribe: (trigger: () => void) => () => void,
   ): Promise<AdapterConnectResult> {
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -1033,14 +1028,14 @@ export class ConsoleCip103Adapter implements WalletAdapter {
         interval?: ReturnType<typeof setInterval>;
         timeout?: ReturnType<typeof setTimeout>;
       } = {};
-      let onMessage: ((event: MessageEvent) => void) | null = null;
+      let unsubscribe: (() => void) | null = null;
 
       const stop = () => {
         if (timers.interval) clearInterval(timers.interval);
         if (timers.timeout) clearTimeout(timers.timeout);
-        if (onMessage && typeof window !== "undefined") {
-          window.removeEventListener("message", onMessage);
-          onMessage = null;
+        if (unsubscribe) {
+          unsubscribe();
+          unsubscribe = null;
         }
       };
       const succeed = (session: AdapterConnectResult) => {
@@ -1061,7 +1056,7 @@ export class ConsoleCip103Adapter implements WalletAdapter {
       const look = () => {
         if (looking || settled) return;
         looking = true;
-        void this.readNativeSession(ctx)
+        void readCurrentSession()
           .then((session) => {
             if (session) succeed(session);
           })
@@ -1073,21 +1068,7 @@ export class ConsoleCip103Adapter implements WalletAdapter {
           });
       };
 
-      if (typeof window !== "undefined") {
-        onMessage = (event: MessageEvent) => {
-          if (event.source !== window) return;
-          const data = event.data as { target?: unknown; type?: unknown };
-          if (
-            data?.target === CONSOLE_MESSAGE_TARGET &&
-            (data.type === "GET_IS_CONNECTED_TRIGGER" ||
-              data.type === "GET_ACTIVE_ACCOUNT_TRIGGER")
-          ) {
-            look();
-          }
-        };
-        window.addEventListener("message", onMessage);
-      }
-
+      unsubscribe = subscribe(look);
       timers.interval = setInterval(look, 500);
       timers.timeout = setTimeout(() => {
         fail(new Error("Console Wallet did not confirm the connection."));
@@ -1096,7 +1077,7 @@ export class ConsoleCip103Adapter implements WalletAdapter {
       void connectPromise.then(
         (accepted) => {
           if (isRecord(accepted) && accepted.isConnected === false) {
-            void this.readNativeSession(ctx).then((session) => {
+            void readCurrentSession().then((session) => {
               if (session) succeed(session);
               else {
                 fail(
@@ -1113,7 +1094,7 @@ export class ConsoleCip103Adapter implements WalletAdapter {
           look();
         },
         (error: unknown) => {
-          void this.readNativeSession(ctx).then((session) => {
+          void readCurrentSession().then((session) => {
             if (session) succeed(session);
             else fail(error);
           });
@@ -1122,88 +1103,48 @@ export class ConsoleCip103Adapter implements WalletAdapter {
     });
   }
 
+  private watchNativeApproval(
+    ctx: AdapterContext,
+    connectPromise: Promise<unknown>,
+  ): Promise<AdapterConnectResult> {
+    return this.watchSessionApproval(
+      connectPromise,
+      () => this.readNativeSession(ctx),
+      (trigger) => {
+        if (typeof window === "undefined") return () => {};
+        const onMessage = (event: MessageEvent) => {
+          if (event.source !== window) return;
+          const data = event.data as { target?: unknown; type?: unknown };
+          if (
+            data?.target === CONSOLE_MESSAGE_TARGET &&
+            (data.type === "GET_IS_CONNECTED_TRIGGER" ||
+              data.type === "GET_ACTIVE_ACCOUNT_TRIGGER")
+          ) {
+            trigger();
+          }
+        };
+        window.addEventListener("message", onMessage);
+        return () => window.removeEventListener("message", onMessage);
+      },
+    );
+  }
+
   private watchApproval(
     ctx: AdapterContext,
     provider: ConsoleProvider,
     connectPromise: Promise<unknown>,
   ): Promise<AdapterConnectResult> {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const unlisten: Array<() => void> = [];
-      const timers: {
-        interval?: ReturnType<typeof setInterval>;
-        timeout?: ReturnType<typeof setTimeout>;
-      } = {};
-      const stop = () => {
-        if (timers.interval) clearInterval(timers.interval);
-        if (timers.timeout) clearTimeout(timers.timeout);
-        for (const undo of unlisten) undo();
-      };
-      const succeed = (session: AdapterConnectResult) => {
-        if (settled) return;
-        settled = true;
-        stop();
-        this.requestTail = Promise.resolve();
-        resolve(session);
-      };
-      const fail = (error: unknown) => {
-        if (settled) return;
-        settled = true;
-        stop();
-        this.requestTail = Promise.resolve();
-        reject(error);
-      };
-      let looking = false;
-      const look = () => {
-        if (looking || settled) return;
-        looking = true;
-        void this.readSession(ctx, provider, false)
-          .then((session) => {
-            if (session) succeed(session);
-          })
-          .catch((error: unknown) => {
-            if (error instanceof Error && /requires/.test(error.message)) fail(error);
-          })
-          .finally(() => {
-            looking = false;
-          });
-      };
-      const onWalletEvent = () => look();
-      for (const event of ["connected", "statusChanged", "accountsChanged"]) {
-        provider.on?.(event, onWalletEvent);
-        unlisten.push(() => provider.removeListener?.(event, onWalletEvent));
-      }
-      timers.interval = setInterval(look, 500);
-      timers.timeout = setTimeout(() => {
-        fail(new Error("Console Wallet did not confirm the connection."));
-      }, APPROVAL_TIMEOUT_MS);
-      void connectPromise.then(
-        (accepted) => {
-          if (isRecord(accepted) && accepted.isConnected === false) {
-            void this.readSession(ctx, provider, false).then((session) => {
-              if (session) succeed(session);
-              else {
-                fail(
-                  new Error(
-                    typeof accepted.reason === "string" && accepted.reason.length > 0
-                      ? accepted.reason
-                      : "Console Wallet did not connect.",
-                  ),
-                );
-              }
-            });
-            return;
-          }
-          look();
-        },
-        (error: unknown) => {
-          void this.readSession(ctx, provider, false).then((session) => {
-            if (session) succeed(session);
-            else fail(error);
-          });
-        },
-      );
-    });
+    return this.watchSessionApproval(
+      connectPromise,
+      () => this.readSession(ctx, provider, false),
+      (trigger) => {
+        const events = ["connected", "statusChanged", "accountsChanged"];
+        for (const event of events) provider.on?.(event, trigger);
+        return () => {
+          for (const event of events) provider.removeListener?.(event, trigger);
+        };
+      },
+    );
   }
 
   private async readSession(

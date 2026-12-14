@@ -1,24 +1,9 @@
 import type { TrafficRates } from "@/lib/pricing";
-
-type JsonRecord = Record<string, unknown>;
-
-function isRecord(value: unknown): value is JsonRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readString(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
+import { isRecord, readNumber, readString } from "@/lib/json-guards";
 
 function readPositiveNumber(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-    return value;
-  }
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-  }
-  return null;
+  const parsed = readNumber(value);
+  return parsed !== null && parsed > 0 ? parsed : null;
 }
 
 export type ExternalPartyTransferPricing = {

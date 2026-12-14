@@ -1,5 +1,4 @@
 import { ScanError } from "@/lib/scan";
-import { probeTrafficPurchaseReceiver } from "@/lib/purchase/probe-receiver";
 import {
   detectPurchasePath,
   type PurchasePath,
@@ -9,7 +8,10 @@ import { buildTransferChoiceArguments } from "@/lib/purchase/build-transfer-choi
 import { fetchTransferFactoryContextDetailed } from "@/lib/purchase/fetch-transfer-factory";
 import { loadPublicPurchaseInputs } from "@/lib/purchase/public-purchase-inputs";
 import { buildTrafficPurchaseMemo } from "@/lib/purchase/memo";
-import { pickTrafficReceiverPartyId } from "@/lib/purchase/traffic-receiver";
+import {
+  pickTrafficReceiverPartyId,
+  probeTrafficPurchaseReceiver,
+} from "@/lib/purchase/traffic-receiver";
 import type { ExternalPartyTransferPricing } from "@/lib/purchase/external-party-transfer-pricing";
 
 export type ResolvedPurchasePath = PurchasePathStatus & {
@@ -72,7 +74,6 @@ export async function probeTransferFactory(input: {
 }
 
 export async function resolvePurchasePath(
-  _token: string | undefined,
   options?: {
     probeSenderPartyId?: string | null;
     synchronizerId?: string | null;

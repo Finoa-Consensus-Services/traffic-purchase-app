@@ -1,7 +1,5 @@
 import { isLedgerUpdateId } from "@/lib/purchase/ledger-update-id";
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+import { isRecord } from "@/lib/json-guards";
 
 const ledgerId = (value: unknown): string | null =>
   typeof value === "string" && isLedgerUpdateId(value) ? value : null;

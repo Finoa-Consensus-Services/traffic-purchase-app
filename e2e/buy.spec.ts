@@ -393,10 +393,11 @@ test("wallet dialog stays stable across add-form clamping, idle ticks, collapse,
   await page.setViewportSize({ width: 1280, height: 640 });
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   const dialog = await openWalletDialog(page);
-  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+  await expect(dialog.getByRole("button", { name: "Connect Wallet", exact: true })).toBeEnabled();
   await expect
     .poll(() => dialog.locator("details").evaluate((el) => el.textContent ?? ""))
     .toContain("Console Wallet");
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
 
   const collapsed = await dialog.boundingBox();
   if (!collapsed) throw new Error("collapsed dialog missing");
@@ -674,9 +675,12 @@ test("unknown submission reconciles before allowing another purchase", async ({ 
   await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
   await expect(main(page).getByText(/Submission status is unknown/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Check status" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start over" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Open wallet settings" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start over" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open wallet settings" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Validator" })).toBeEnabled();
+  await expect(page.getByRole("tab", { name: "Amount" })).toBeEnabled();
+  await expect(page.getByRole("tab", { name: "Review" })).toBeEnabled();
 
   await page.evaluate(() => {
     const wallet = (
@@ -699,6 +703,34 @@ test("unknown submission reconciles before allowing another purchase", async ({ 
         .length ?? 0,
   );
   expect(prepareCalls).toBe(1);
+});
+
+test("unknown submission allows Start over and left-rail navigation without getting stuck", async ({
+  page,
+}) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)], {
+    decision: "unknown-error",
+    balanceCc: 10_000,
+    completionFound: false,
+  });
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await confirmLegacyPurchase(page);
+
+  await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start over" })).toBeVisible();
+
+  // Clicking a completed rail step leaves the stuck state without losing the validator or amount.
+  await page.getByRole("tab", { name: "Amount" }).click();
+  await expect(page.getByRole("heading", { name: "Amount" })).toBeVisible();
+  await expect(page.getByLabel("Traffic in bytes")).toHaveValue("1,000,000");
+
+  // Trigger again and verify Start over clears the pending state and returns to Validator.
+  await confirmLegacyPurchase(page);
+  await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
+  await page.getByRole("button", { name: "Start over" }).click();
+  await expect(page.getByRole("heading", { name: "Validator", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
 });
 
 test("the wallet picker hides review errors until it closes", async ({ page }) => {
@@ -1362,4 +1394,54 @@ test("lookup errors show the cleaned Scan error name", async ({ page }) => {
   await findValidator(page, "PAR::");
   await expect(main(page).getByText("Could not decode member ID")).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+});
+
+test("HTML gateway errors on quote and lookup show clean messages and Retry quote recovers", async ({
+  page,
+}) => {
+  await installFakeWallet(page.context(), approvedWallet);
+  await mockPurchaseApis(page, [memberFixture(MEMBER_ID)]);
+
+  let failQuoteWithHtml = true;
+  await page.route("**/api/quote*", async (route) => {
+    if (!failQuoteWithHtml) {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 502,
+      contentType: "text/html; charset=utf-8",
+      body: "<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body>502</body></html>",
+    });
+  });
+
+  await page.goto("/buy");
+  await expect(main(page).getByText("The network quote is unavailable.")).toBeVisible();
+  await expect(main(page).getByText(/Unexpected token|<!DOCTYPE|not valid JSON/i)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Retry quote" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+
+  failQuoteWithHtml = false;
+  await page.getByRole("button", { name: "Retry quote" }).click();
+  await expect(main(page).getByText("The network quote is unavailable.")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Find" })).toBeEnabled();
+
+  await page.route("**/api/lookup", async (route) => {
+    await route.fulfill({
+      status: 502,
+      contentType: "text/html; charset=utf-8",
+      body: "<!DOCTYPE html><html><body>Bad Gateway</body></html>",
+    });
+  });
+  await findValidator(page, MEMBER_ID);
+  await expect(main(page).getByText("Lookup failed")).toBeVisible();
+  await expect(main(page).getByText(/Unexpected token|<!DOCTYPE|not valid JSON/i)).toHaveCount(0);
+
+  await page.unroute("**/api/lookup");
+  await findValidator(page, MEMBER_ID);
+  await expect(main(page).getByText("One validator found.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByLabel("Traffic in bytes")).toHaveValue("200,000");
 });

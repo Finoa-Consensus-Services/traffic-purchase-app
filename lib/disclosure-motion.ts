@@ -29,22 +29,6 @@ export function restingDialogTop(
 }
 
 /**
- * Keep the dialog's top edge where it is while the panel grows.
- * Move it up only enough to keep the bottom inside the viewport margin.
- */
-export function grownDialogTop(
-  currentTop: number,
-  expandedHeight: number,
-  viewport: number,
-  margin = DISCLOSURE_VIEWPORT_MARGIN,
-) {
-  const fitted = clampedDialogHeight(expandedHeight, viewport, margin);
-  const maxTop = Math.max(margin, viewport - margin - fitted);
-  if (currentTop <= maxTop) return Math.max(margin, currentTop);
-  return maxTop;
-}
-
-/**
  * Target top edge when an open dialog changes height or the viewport resizes.
  * - Keeps the top edge steady when the dialog fits below it and is at or below vertical center.
  * - Eases up just enough to keep the bottom inside the viewport margin.

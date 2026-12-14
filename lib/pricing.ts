@@ -6,25 +6,6 @@ export function purchaseMinBytes(networkMinBytes: number): number {
   return Math.max(network, DEFAULT_PURCHASE_MIN_BYTES);
 }
 
-/** Credited bytes when the execution round's CC price differs from the quote. */
-export function creditedTrafficBytes(
-  requestedBytes: number,
-  quoteAmuletPriceUsd: number,
-  executionAmuletPriceUsd: number,
-): number {
-  if (
-    !Number.isFinite(requestedBytes) ||
-    requestedBytes <= 0 ||
-    !Number.isFinite(quoteAmuletPriceUsd) ||
-    quoteAmuletPriceUsd <= 0 ||
-    !Number.isFinite(executionAmuletPriceUsd) ||
-    executionAmuletPriceUsd <= 0
-  ) {
-    throw new Error("traffic credit needs a positive byte count and CC prices");
-  }
-  return Math.floor((requestedBytes * executionAmuletPriceUsd) / quoteAmuletPriceUsd);
-}
-
 export type TrafficRates = {
   extraTrafficPriceUsdPerMb: number;
   amuletPriceUsd: number;

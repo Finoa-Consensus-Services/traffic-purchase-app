@@ -8,9 +8,7 @@ const WALLET_INTERACTION_EVENT = "traffic-purchase:wallet-interaction";
 
 export type WalletInteraction = {
   walletId: string;
-  approvalUrl?: string;
   error?: string;
-  failure?: ProviderFailureDiagnostic;
 };
 
 const reportWalletInteraction = (detail: WalletInteraction): void => {
@@ -34,7 +32,6 @@ export const reportWalletFailure = (
   reportWalletInteraction({
     walletId,
     error: failure.summary,
-    failure,
   });
   return failure;
 };

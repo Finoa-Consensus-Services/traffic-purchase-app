@@ -64,7 +64,6 @@ function clearMotionStyles(dialog: HTMLElement | null, body: HTMLElement | null)
  */
 export function useSmoothDisclosure(
   dialogRef: RefObject<HTMLDialogElement | null>,
-  detailsRef: RefObject<HTMLDetailsElement | null>,
   bodyRef: RefObject<HTMLDivElement | null>,
   dialogMotion: DialogMotionControls,
   active: boolean,
