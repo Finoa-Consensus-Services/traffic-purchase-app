@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { OfficialProvider } from "@partylayer/core";
 import {
+  alignValaExecuteResult,
   ledgerApiArgsForVala,
   wrapValaProviderForPartyLayer,
 } from "./vala-partylayer-provider";
@@ -181,4 +182,64 @@ test("a Vala window that closes after authentication can still finish connecting
   closed = true;
   resolveConnection(false);
   assert.deepEqual(await connection, { isConnected: true });
+});
+
+test("aligns Vala's server-assigned commandId when a real ledger updateId is returned", async () => {
+  const updateId =
+    "1220e51cf660776305cc962ea66e1248324889af884e1ab278bab4aafd838d9adec7";
+  let attempts = 0;
+  const provider = wrapValaProviderForPartyLayer({
+    request(args) {
+      if (args.method === "prepareExecuteAndWait") {
+        attempts += 1;
+        if (attempts === 1) {
+          return Promise.reject(
+            Object.assign(new Error("The Vala popup was closed"), { code: 4001 }),
+          );
+        }
+        return Promise.resolve({
+          tx: {
+            commandId: "vala-server-generated-id",
+            payload: { updateId },
+          },
+        });
+      }
+      return Promise.resolve(null);
+    },
+    on: () => undefined,
+    emit: () => false,
+    removeListener: () => undefined,
+  } as OfficialProvider);
+
+  await assert.rejects(
+    provider.request({
+      method: "prepareExecuteAndWait",
+      params: { commandId: "client-uuid-1", commands: [] },
+    }),
+    /popup was closed/i,
+  );
+
+  const second = await provider.request({
+    method: "prepareExecuteAndWait",
+    params: { commandId: "client-uuid-2", commands: [] },
+  });
+  assert.deepEqual(second, {
+    tx: {
+      commandId: "client-uuid-2",
+      payload: { updateId },
+    },
+  });
+});
+
+test("alignValaExecuteResult leaves mismatched commandId untouched without a real ledger updateId", () => {
+  const unconfirmed = {
+    tx: {
+      commandId: "vala-server-generated-id",
+      payload: { updateId: "not-a-ledger-update-id" },
+    },
+  };
+  assert.equal(
+    alignValaExecuteResult(unconfirmed, { commandId: "client-uuid-1" }),
+    unconfirmed,
+  );
 });

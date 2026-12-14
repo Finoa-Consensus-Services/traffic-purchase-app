@@ -305,6 +305,18 @@ export function useTrafficPurchase({
     clearApprovalUrl();
   }, [clearApprovalUrl]);
 
+  const dismissPendingOutcome = useCallback(() => {
+    releasePending(null);
+    receiptLookupRef.current += 1;
+    setPhase(null);
+    setUpdateId(null);
+    setCommandId(null);
+    setSubmitError(null);
+    setApprovalUrl(null);
+    setOutcomeUnknown(false);
+    clearApprovalUrl();
+  }, [clearApprovalUrl, releasePending]);
+
   const recheckOutcome = useCallback(async () => {
     const pending = readBrowserPendingSubmission();
     if (!pending) return;
@@ -318,12 +330,27 @@ export function useTrafficPurchase({
     setBusy(true);
     setPhase("Checking the submitted transaction…");
     try {
-      const found = await resolveSubmittedUpdateId(ledgerApi, {
-        partyId: pending.partyId,
-        userId: pending.userId,
-        commandOrSubmissionIds: [pending.commandId],
-        beginExclusive: pending.beginExclusive,
-      });
+      let found: string | null = null;
+      try {
+        found = await resolveSubmittedUpdateId(ledgerApi, {
+          partyId: pending.partyId,
+          userId: pending.userId,
+          commandOrSubmissionIds: [pending.commandId],
+          beginExclusive: pending.beginExclusive,
+        });
+      } catch {
+        found = null;
+      }
+      if ((!found || !isLedgerUpdateId(found)) && pending.confirmation) {
+        try {
+          found = await waitForPurchaseConfirmation(pending.confirmation, {
+            signal: AbortSignal.timeout(4_000),
+            initialDelayMs: 0,
+          });
+        } catch {
+          found = null;
+        }
+      }
       if (!found || !isLedgerUpdateId(found)) {
         setPhase("Submission status is still unknown. Check your wallet before retrying.");
         return;
@@ -524,12 +551,27 @@ export function useTrafficPurchase({
       }
       if (!outcome.ok && !outcome.safeToRetry) {
         setPhase("Reading the ledger update…");
-        const found = await resolveSubmittedUpdateId(ledgerApi, {
-          partyId: primaryAccount.partyId,
-          userId: status?.session?.userId,
-          commandOrSubmissionIds: [outcome.commandId],
-          beginExclusive: ledgerOffsetBeforeSubmit,
-        });
+        let found: string | null = null;
+        try {
+          found = await resolveSubmittedUpdateId(ledgerApi, {
+            partyId: primaryAccount.partyId,
+            userId: status?.session?.userId,
+            commandOrSubmissionIds: [outcome.commandId],
+            beginExclusive: ledgerOffsetBeforeSubmit,
+          });
+        } catch {
+          found = null;
+        }
+        if ((!found || !isLedgerUpdateId(found)) && confirmationRequest) {
+          try {
+            found = await waitForPurchaseConfirmation(confirmationRequest, {
+              signal: AbortSignal.timeout(4_000),
+              initialDelayMs: 0,
+            });
+          } catch {
+            found = null;
+          }
+        }
         if (found && isLedgerUpdateId(found)) {
           succeeded = true;
           reportedUpdateId = found;
@@ -657,6 +699,7 @@ export function useTrafficPurchase({
     pendingSubmission,
     recheckOutcome,
     clearOutcome,
+    dismissPendingOutcome,
     totalCc,
     balanceLoading,
     balanceError,

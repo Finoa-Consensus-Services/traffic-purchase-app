@@ -6,8 +6,8 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 | Suite | Command | Runner | Files | Test Cases | Runs in CI |
 | --- | --- | --- | ---: | ---: | --- |
-| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 70 | 282 | Yes (every push / PR) |
-| Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 45 | Yes (every push / PR) |
+| Unit & API route tests | `npm test` | `tsx --test` (`node:test`) | 70 | 283 | Yes (every push / PR) |
+| Browser E2E (mocked wallet & APIs) | `npm run test:e2e` | Playwright (`chromium`) | 1 | 46 | Yes (every push / PR) |
 
 ---
 
@@ -142,7 +142,7 @@ This document describes the automated test suites in `traffic-purchase-app`, wha
 
 ---
 
-## 6. Browser E2E Tests (`e2e/buy.spec.ts`, 45 cases)
+## 6. Browser E2E Tests (`e2e/buy.spec.ts`, 46 cases)
 
 Runs against the local Next.js app (`http://localhost:3107/buy`) with `APP_NETWORK=devnet`, using a mocked CIP-0103 browser extension wallet (`e2e/wallet.ts`) and mocked `/api/**` routes (`e2e/network.ts`). Devnet opens PartyLayer first. The current wallet list stays under **Other connection methods**.
 

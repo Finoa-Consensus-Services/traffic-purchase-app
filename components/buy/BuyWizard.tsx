@@ -672,7 +672,8 @@ export function BuyWizard() {
   );
 
   const canNavigateToRailStep = (item: RailStep) => {
-    if (step === "processing" || purchase.busy) return false;
+    if (purchase.busy) return false;
+    if (step === "processing" && !purchase.outcomeUnknown) return false;
     if (step === "complete") return item === "complete";
     const index = RAIL.indexOf(item);
     if (index > furthestRailIndex || item === "complete") return false;
@@ -686,6 +687,9 @@ export function BuyWizard() {
   const navigateToRailStep = (item: RailStep) => {
     if (!canNavigateToRailStep(item)) return;
     if (step === "rejected") purchase.clearOutcome();
+    if (step === "processing" && purchase.outcomeUnknown) {
+      purchase.dismissPendingOutcome();
+    }
     setStep(item);
   };
 
@@ -1487,9 +1491,15 @@ export function BuyWizard() {
                   <button
                     className={secondaryButton}
                     type="button"
-                    onClick={() => setWalletOpen(true)}
+                    disabled={purchase.busy}
+                    onClick={() => {
+                      purchase.dismissPendingOutcome();
+                      setAgreed(false);
+                      setJurisdictionConfirmed(false);
+                      setStep("target");
+                    }}
                   >
-                    Open wallet settings
+                    Start over
                   </button>
                 </div>
               ) : null}

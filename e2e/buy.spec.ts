@@ -675,9 +675,12 @@ test("unknown submission reconciles before allowing another purchase", async ({ 
   await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
   await expect(main(page).getByText(/Submission status is unknown/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Check status" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start over" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Open wallet settings" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start over" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open wallet settings" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Validator" })).toBeEnabled();
+  await expect(page.getByRole("tab", { name: "Amount" })).toBeEnabled();
+  await expect(page.getByRole("tab", { name: "Review" })).toBeEnabled();
 
   await page.evaluate(() => {
     const wallet = (
@@ -700,6 +703,34 @@ test("unknown submission reconciles before allowing another purchase", async ({ 
         .length ?? 0,
   );
   expect(prepareCalls).toBe(1);
+});
+
+test("unknown submission allows Start over and left-rail navigation without getting stuck", async ({
+  page,
+}) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)], {
+    decision: "unknown-error",
+    balanceCc: 10_000,
+    completionFound: false,
+  });
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await confirmLegacyPurchase(page);
+
+  await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start over" })).toBeVisible();
+
+  // Clicking a completed rail step leaves the stuck state without losing the validator or amount.
+  await page.getByRole("tab", { name: "Amount" }).click();
+  await expect(page.getByRole("heading", { name: "Amount" })).toBeVisible();
+  await expect(page.getByLabel("Traffic in bytes")).toHaveValue("1,000,000");
+
+  // Trigger again and verify Start over clears the pending state and returns to Validator.
+  await confirmLegacyPurchase(page);
+  await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
+  await page.getByRole("button", { name: "Start over" }).click();
+  await expect(page.getByRole("heading", { name: "Validator", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
 });
 
 test("the wallet picker hides review errors until it closes", async ({ page }) => {

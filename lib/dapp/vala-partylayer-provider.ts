@@ -2,6 +2,7 @@ import type { OfficialProvider } from "@partylayer/core";
 import {
   COMPLETIONS_QUERY,
   COMPLETIONS_RESOURCE,
+  isLedgerUpdateId,
 } from "@/lib/purchase/ledger-update-id";
 
 type ValaConnectionState = {
@@ -91,6 +92,35 @@ export function ledgerApiArgsForVala<T extends LedgerArgs>(args: T): T {
   };
 }
 
+/**
+ * Vala assigns its own server-side commandId on prepareExecute and returns that
+ * id alongside the executed ledger updateId. PartyLayer rejects any receipt
+ * whose commandId differs from the client request, so align the executed
+ * receipt's commandId only when Vala already returned a real ledger updateId.
+ */
+export function alignValaExecuteResult(result: unknown, params: unknown): unknown {
+  if (!params || typeof params !== "object") return result;
+  const requestedCommandId = (params as { commandId?: unknown }).commandId;
+  if (typeof requestedCommandId !== "string" || !requestedCommandId) return result;
+  if (!result || typeof result !== "object") return result;
+  const record = result as { commandId?: unknown; tx?: unknown };
+  const tx =
+    record.tx && typeof record.tx === "object"
+      ? (record.tx as { commandId?: unknown; payload?: { updateId?: unknown } })
+      : null;
+  const updateId =
+    typeof tx?.payload?.updateId === "string" ? tx.payload.updateId : "";
+  if (!tx || !isLedgerUpdateId(updateId)) return result;
+  return {
+    ...record,
+    ...(typeof record.commandId === "string" ? { commandId: requestedCommandId } : {}),
+    tx: {
+      ...tx,
+      commandId: requestedCommandId,
+    },
+  };
+}
+
 export function wrapValaProviderForPartyLayer(
   provider: OfficialProvider,
   options: ValaProviderOptions = {},
@@ -99,13 +129,20 @@ export function wrapValaProviderForPartyLayer(
     request(args) {
       const forwarded = args?.method === "ledgerApi" ? ledgerApiArgsForVala(args) : args;
       const response = provider.request(forwarded);
-      return args?.method === "connect"
-        ? monitorValaConnection(
-            response,
-            options.activeConnection?.() ?? null,
-            options.closePollMs ?? VALA_POPUP_CLOSE_POLL_MS,
-          )
-        : response;
+      if (args?.method === "connect") {
+        return monitorValaConnection(
+          response,
+          options.activeConnection?.() ?? null,
+          options.closePollMs ?? VALA_POPUP_CLOSE_POLL_MS,
+        );
+      }
+      if (
+        args?.method === "prepareExecuteAndWait" ||
+        args?.method === "prepareExecute"
+      ) {
+        return response.then((result) => alignValaExecuteResult(result, args.params));
+      }
+      return response;
     },
     on: (event, listener) => provider.on(event, listener),
     emit: (event, ...args) => provider.emit(event, ...args),
