@@ -17,6 +17,8 @@ export type FakeWalletOptions = {
   networkConnected?: boolean;
   /** Update ID reported on the executed tx event (defaults to a 1220... multihash). */
   reportedUpdateId?: string;
+  /** Omit payload.updateId on executed tx receipts (simulates Vala and other wallets without update IDs). */
+  omitUpdateId?: boolean;
   /** Real ledger update ID returned from `/v2/commands/completions` when resolving a UUID. */
   resolvedUpdateId?: string;
   /** Reject active-contract reads so balance retry UI can be exercised. */
@@ -41,7 +43,7 @@ export async function installFakeWallet(
   await context.addInitScript((initial: FakeWalletOptions) => {
     const target = "playwright-wallet";
     const partyId = "alice::1220abcd1234ef";
-    const networkId = initial.networkId ?? "global-domain::1220abcd";
+    const networkId = initial.networkId ?? "canton:da-devnet";
     const view = window as WalletWindow;
     view.__playwrightWallet = initial;
     view.__playwrightRpc = [];
@@ -198,20 +200,48 @@ export async function installFakeWallet(
       }
       if (request.method === "ledgerApi") {
         const resource = String(params.resource ?? "");
+        const resolvedId =
+          settings().resolvedUpdateId ??
+          "1220be58c29e65de40bf273be1dc2b266d43a9a002ea5b18955aeef7aac881bb471a";
+        const reportedId = settings().reportedUpdateId ?? resolvedId;
+        const lastCommandId =
+          typeof (view.__playwrightLastPrepare as { commandId?: unknown } | undefined)
+            ?.commandId === "string"
+            ? ((view.__playwrightLastPrepare as { commandId: string }).commandId)
+            : "cmd-playwright";
         if (resource.includes("ledger-end")) {
           reply(request.id, { result: { offset: 10 } });
           return;
         }
+        if (resource.includes("/v2/updates/update-by-id")) {
+          if (settings().completionFound === false) {
+            reply(request.id, {
+              error: { code: -32002, message: "Update not found." },
+            });
+            return;
+          }
+          const rawBody =
+            typeof params.body === "string"
+              ? (JSON.parse(params.body) as { updateId?: string })
+              : ((params.body ?? {}) as { updateId?: string });
+          const requestedUpdateId = rawBody.updateId ?? resolvedId;
+          reply(request.id, {
+            result: {
+              update: {
+                Transaction: {
+                  value: {
+                    updateId: requestedUpdateId,
+                    commandId: lastCommandId,
+                    offset: 11,
+                    events: [],
+                  },
+                },
+              },
+            },
+          });
+          return;
+        }
         if (resource.includes("/v2/commands/completions")) {
-          const resolvedId =
-            settings().resolvedUpdateId ??
-            "1220be58c29e65de40bf273be1dc2b266d43a9a002ea5b18955aeef7aac881bb471a";
-          const reportedId = settings().reportedUpdateId ?? resolvedId;
-          const lastCommandId =
-            typeof (view.__playwrightLastPrepare as { commandId?: unknown } | undefined)
-              ?.commandId === "string"
-              ? ((view.__playwrightLastPrepare as { commandId: string }).commandId)
-              : "cmd-playwright";
           reply(request.id, {
             result:
               settings().completionFound === false
@@ -224,6 +254,8 @@ export async function installFakeWallet(
                             commandId: lastCommandId,
                             submissionId: reportedId,
                             updateId: resolvedId,
+                            offset: 11,
+                            status: { code: 0 },
                           },
                         },
                       },
@@ -274,14 +306,19 @@ export async function installFakeWallet(
           result: {
             tx:
               decision === "approve"
-                ? {
-                    status: "executed",
-                    commandId,
-                    payload: {
-                      updateId: reportedUpdateId,
-                      completionOffset: 11,
-                    },
-                  }
+                ? settings().omitUpdateId
+                  ? {
+                      status: "executed",
+                      commandId,
+                    }
+                  : {
+                      status: "executed",
+                      commandId,
+                      payload: {
+                        updateId: reportedUpdateId,
+                        completionOffset: 11,
+                      },
+                    }
                 : { status: "failed", commandId },
           },
         });

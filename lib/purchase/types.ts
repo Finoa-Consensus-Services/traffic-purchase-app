@@ -17,3 +17,19 @@ export type TokenStandardPurchaseContext = {
   transferFactory: TransferFactoryContext;
   choiceArguments: FactoryChoiceArguments;
 };
+
+/** CIP-0103 prepareExecute / prepareExecuteAndWait command payload. */
+export type PrepareExecuteParams = {
+  commands: Record<string, unknown>[];
+  commandId?: string;
+  actAs?: string[];
+  readAs?: string[];
+  disclosedContracts?: {
+    templateId: string;
+    contractId: string;
+    createdEventBlob: string;
+    synchronizerId?: string;
+  }[];
+  synchronizerId?: string;
+  packageIdSelectionPreference?: string[];
+};

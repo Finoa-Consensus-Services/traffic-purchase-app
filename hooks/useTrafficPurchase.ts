@@ -8,6 +8,8 @@ import {
   type TransactionConfirmation,
 } from "@partylayer/react";
 import { createWalletLedgerReader } from "@partylayer/sdk";
+import { useAppNetwork } from "@/components/AppNetworkProvider";
+import { appNetworkCaip2 } from "@/lib/app-network";
 import {
   quoteFromBytes,
   tokenStandardCcFromBytes,
@@ -32,6 +34,11 @@ import {
   waitForPurchaseConfirmation,
   type PurchaseConfirmationRequest,
 } from "@/lib/purchase/wait-for-purchase-confirmation";
+import {
+  CONFIRMATION_TIMEOUT_MS,
+  UNKNOWN_STATUS_MESSAGE,
+  confirmSubmittedPurchase,
+} from "@/lib/purchase/confirm-submitted-purchase";
 import { canReadLedgerAccount } from "@/lib/dapp/account-readiness";
 import { messageForProviderError } from "@/lib/dapp/errors";
 import { useDappContext } from "@/components/DappProvider";
@@ -90,26 +97,60 @@ type Options = {
   memberId: string | null;
   rates: TrafficRates | null;
   bytes: string;
+  /** Target validator's total traffic allowance before purchase, used as Scan confirmation fallback when a wallet returns a receipt without an update ID. */
+  baselineTotalLimit?: number | null;
   /** Quote's open-round contract. Omit to skip the check. Null fails closed. */
   roundContractId?: string | null;
   onQuoteStale?: () => void;
   onPurchased?: () => void;
 };
 
-const DEVNET_CAIP2 = "canton:da-devnet";
-const UNKNOWN_STATUS_MESSAGE =
-  "Submission status is unknown. Check your wallet before retrying.";
+async function verifyScanTrafficIncrease(options: {
+  domainId: string;
+  memberId: string;
+  baselineTotalLimit: number;
+  purchasedBytes: number;
+}): Promise<boolean> {
+  try {
+    const response = await fetch("/api/lookup", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        query: options.memberId,
+        domainId: options.domainId,
+      }),
+      cache: "no-store",
+    });
+    if (!response.ok) return false;
+    const body = (await response.json()) as {
+      ok?: boolean;
+      members?: Array<{ memberId?: string; totalLimit?: number }>;
+    };
+    if (!body.ok || !Array.isArray(body.members)) return false;
+    const member =
+      body.members.find((row) => row.memberId === options.memberId) ??
+      body.members[0];
+    return (
+      typeof member?.totalLimit === "number" &&
+      member.totalLimit >= options.baselineTotalLimit + options.purchasedBytes
+    );
+  } catch {
+    return false;
+  }
+}
 
 export function useTrafficPurchase({
   domainId,
   memberId,
   rates,
   bytes,
+  baselineTotalLimit = null,
   roundContractId,
   onQuoteStale,
   onPurchased,
 }: Options) {
   const client = usePartyLayer();
+  const appNetwork = useAppNetwork();
   const {
     connection,
     primaryAccount,
@@ -137,20 +178,33 @@ export function useTrafficPurchase({
   const [approvalUrl, setApprovalUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [preparing, setPreparing] = useState(false);
+  const [updateIdLookupPending, setUpdateIdLookupPending] = useState(false);
   const [contextRefresh, setContextRefresh] = useState(0);
   const [pathRefresh, setPathRefresh] = useState(0);
 
   const pendingConfirmByCommandRef = useRef<Map<string, PurchaseConfirmationRequest>>(
     new Map(),
   );
+  const backgroundUpdateAbortRef = useRef<AbortController | null>(null);
   const [pendingMetaByCommand, setPendingMetaByCommand] = useState<
     Record<string, { memberId: string; requestedBytes: number; pathLabel: string }>
   >({});
   const handledConfirmedIdsRef = useRef<Set<string>>(new Set());
 
+  const cancelBackgroundUpdateLookup = useCallback(() => {
+    backgroundUpdateAbortRef.current?.abort();
+    backgroundUpdateAbortRef.current = null;
+    setUpdateIdLookupPending(false);
+  }, []);
+
+  useEffect(() => () => {
+    backgroundUpdateAbortRef.current?.abort();
+    backgroundUpdateAbortRef.current = null;
+  }, []);
+
   const reader = useMemo(
-    () => createWalletLedgerReader(client, { networkId: DEVNET_CAIP2 }),
-    [client],
+    () => createWalletLedgerReader(client, { networkId: appNetworkCaip2(appNetwork) }),
+    [appNetwork, client],
   );
   const sessionUserId = status?.session?.userId;
 
@@ -166,74 +220,32 @@ export function useTrafficPurchase({
         commandId?: string;
         beginExclusive?: number;
         updateId?: string;
-        receipt?: { commandId?: string; updateId?: string; submittedAt: number };
+        receipt?: {
+          commandId?: string;
+          walletCommandId?: string;
+          updateId?: string;
+          submittedAt: number;
+        };
       };
       signal: AbortSignal;
     }): Promise<TransactionConfirmation> => {
-      const receiptUpdateId =
-        transaction.receipt?.updateId && isCantonUpdateId(transaction.receipt.updateId)
-          ? transaction.receipt.updateId
-          : null;
+      const confirmationRequest =
+        (transaction.commandId
+          ? pendingConfirmByCommandRef.current.get(transaction.commandId)
+          : undefined) ??
+        (transaction.receipt?.commandId
+          ? pendingConfirmByCommandRef.current.get(transaction.receipt.commandId)
+          : undefined) ??
+        null;
 
-      // 1. Primary path: PartyLayer wallet ledger reader (/v2/updates/update-by-id + /v2/commands/completions).
-      let updateByIdUnavailable = false;
-      try {
-        const confirmed = await reader.confirmTransaction({ transaction, signal });
-        if (confirmed.status === "confirmed") {
-          return confirmed;
-        }
-        if (confirmed.status === "failed") {
-          return { status: "failed", reason: confirmed.reason };
-        }
-      } catch {
-        if (signal.aborted) {
-          return { status: "unknown", reason: UNKNOWN_STATUS_MESSAGE };
-        }
-        updateByIdUnavailable = true;
-      }
-
-      // 2. Fallback: explicit /v2/commands/completions lookup via reader.resolveCommand.
-      if (transaction.commandId && !signal.aborted) {
-        try {
-          const resolved = await reader.resolveCommand({
-            commandId: transaction.commandId,
-            beginExclusive: transaction.beginExclusive ?? 0,
-            userId: sessionUserId,
-            signal,
-          });
-          if (resolved.status === "committed" && isCantonUpdateId(resolved.updateId)) {
-            return { status: "confirmed", updateId: resolved.updateId };
-          }
-        } catch {
-          // Continue to receipt / Loop Data fallback.
-        }
-      }
-
-      // If the wallet returned a valid Canton update ID in its receipt and does
-      // not expose /v2/updates/update-by-id, accept the wallet's real update ID.
-      if (receiptUpdateId && updateByIdUnavailable) {
-        return { status: "confirmed", updateId: receiptUpdateId };
-      }
-
-      // 3. Final fallback for Token Standard transfers: Loop Data (/api/purchase/confirmation).
-      const confirmationRequest = transaction.commandId
-        ? pendingConfirmByCommandRef.current.get(transaction.commandId) ?? null
-        : null;
-      if (confirmationRequest && !signal.aborted) {
-        try {
-          const found = await waitForPurchaseConfirmation(confirmationRequest, {
-            signal,
-            initialDelayMs: 0,
-          });
-          if (isCantonUpdateId(found)) {
-            return { status: "confirmed", updateId: found };
-          }
-        } catch {
-          // Aborted or unavailable — stay unknown.
-        }
-      }
-
-      return { status: "unknown", reason: UNKNOWN_STATUS_MESSAGE };
+      setPhase("Confirming transaction on network…");
+      return confirmSubmittedPurchase({
+        transaction,
+        signal,
+        reader,
+        sessionUserId,
+        confirmationRequest,
+      });
     },
     [reader, sessionUserId],
   );
@@ -241,7 +253,7 @@ export function useTrafficPurchase({
   const flow = useTransactionFlow({
     blockWhileUnknown: true,
     submitTimeoutMs: 60_000,
-    confirmationTimeoutMs: 15_000,
+    confirmationTimeoutMs: CONFIRMATION_TIMEOUT_MS,
     confirm,
   });
 
@@ -424,12 +436,13 @@ export function useTrafficPurchase({
 
   const clearOutcome = useCallback(() => {
     if (flow.hasUnresolved) return;
+    cancelBackgroundUpdateLookup();
     setPhase(null);
     setUpdateId(null);
     setCommandId(null);
     setSubmitError(null);
     setApprovalUrl(null);
-  }, [flow.hasUnresolved]);
+  }, [cancelBackgroundUpdateLookup, flow.hasUnresolved]);
 
   const recheckOutcome = useCallback(async () => {
     if (!unresolvedRecord) return;
@@ -473,10 +486,52 @@ export function useTrafficPurchase({
 
   const acknowledgeUnknown = useCallback(() => {
     if (!unresolvedRecord) return;
+    cancelBackgroundUpdateLookup();
     flow.acknowledgeUnknown(unresolvedRecord.id);
     setPhase(null);
     setSubmitError("Dismissed after confirming the earlier transaction did not commit.");
-  }, [flow, unresolvedRecord]);
+  }, [cancelBackgroundUpdateLookup, flow, unresolvedRecord]);
+
+  const startOverAfterUnknown = useCallback(() => {
+    cancelBackgroundUpdateLookup();
+    if (unresolvedRecord) {
+      flow.acknowledgeUnknown(unresolvedRecord.id);
+    }
+    setPhase(null);
+    setUpdateId(null);
+    setCommandId(null);
+    setSubmitError(null);
+    setApprovalUrl(null);
+  }, [cancelBackgroundUpdateLookup, flow, unresolvedRecord]);
+
+  const startBackgroundUpdateLookup = useCallback(
+    (request: PurchaseConfirmationRequest) => {
+      cancelBackgroundUpdateLookup();
+      const controller = new AbortController();
+      backgroundUpdateAbortRef.current = controller;
+      setUpdateIdLookupPending(true);
+      const timer = window.setTimeout(() => controller.abort(), 20_000);
+      void waitForPurchaseConfirmation(request, {
+        signal: controller.signal,
+        initialDelayMs: 0,
+        delayMs: 2_000,
+      })
+        .then((found) => {
+          if (!controller.signal.aborted && isCantonUpdateId(found)) {
+            setUpdateId(found);
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          window.clearTimeout(timer);
+          if (backgroundUpdateAbortRef.current === controller) {
+            backgroundUpdateAbortRef.current = null;
+            setUpdateIdLookupPending(false);
+          }
+        });
+    },
+    [cancelBackgroundUpdateLookup],
+  );
 
   const onPurchase = useCallback(async () => {
     if (!canPurchase || !context || !memberId || !priced || !primaryAccount || !rates) {
@@ -493,6 +548,7 @@ export function useTrafficPurchase({
         throw new Error(QUOTE_ROUND_CHANGED);
       }
     };
+    cancelBackgroundUpdateLookup();
     setPreparing(true);
     setSubmitError(null);
     setUpdateId(null);
@@ -613,13 +669,10 @@ export function useTrafficPurchase({
       const commandIdForSubmit = builtParams.commandId ?? crypto.randomUUID();
       const primaryParams = { ...builtParams, commandId: commandIdForSubmit };
 
-      const confirmationRequest =
-        resolvedPath === "token-standard"
-          ? purchaseConfirmationFromPrepare(
-              primaryParams,
-              new Date(Date.now() - 2_000).toISOString(),
-            )
-          : null;
+      const confirmationRequest = purchaseConfirmationFromPrepare(
+        primaryParams,
+        new Date(Date.now() - 2_000).toISOString(),
+      );
       const pendingPathLabel =
         resolvedPath === "token-standard" ? " (Token Standard)" : " (legacy)";
 
@@ -660,8 +713,15 @@ export function useTrafficPurchase({
 
         if (raced.kind === "fallback") {
           fallbackConfirmedUpdateId = raced.updateId;
-          // Keep the hanging wallet promise from producing unhandled rejections.
-          void submitPromise.catch(() => undefined);
+          // If the hanging wallet promise later times out as unknown, clear it so it
+          // does not pull the user off the already-confirmed receipt screen.
+          void submitPromise
+            .then((lateRecord) => {
+              if (lateRecord.status === "unknown") {
+                flow.acknowledgeUnknown(lateRecord.id);
+              }
+            })
+            .catch(() => undefined);
         } else if (raced.kind === "submit") {
           fallbackAbort.abort();
           result = raced.record;
@@ -687,7 +747,11 @@ export function useTrafficPurchase({
         return;
       }
 
-      if (result.status === "unknown") {
+      // If the wallet threw/timed out without returning a receipt, useTransactionFlow
+      // skipped confirm(); run one reconciliation pass (ledger + Lighthouse).
+      // When a receipt IS present, useTransactionFlow already ran confirm() for the
+      // full confirmation budget.
+      if (result.status === "unknown" && !result.receipt) {
         setPhase("Reading the ledger update…");
         try {
           result = await flow.reconcile(result.id);
@@ -708,6 +772,35 @@ export function useTrafficPurchase({
         await refreshBalance();
         onPurchased?.();
         return;
+      }
+
+      // If the wallet returned an accepted receipt without a Canton update ID and
+      // Lighthouse still hasn't indexed it, verify on-ledger traffic credit via Scan
+      // before falling back to unknown.
+      if (
+        result.status === "unknown" &&
+        result.receipt &&
+        baselineTotalLimit !== null &&
+        effectiveBytes !== null
+      ) {
+        const creditedOnScan = await verifyScanTrafficIncrease({
+          domainId,
+          memberId,
+          baselineTotalLimit,
+          purchasedBytes: effectiveBytes,
+        });
+        if (creditedOnScan) {
+          flow.acknowledgeUnknown(result.id);
+          setUpdateId(null);
+          setCommandId(result.commandId ?? commandIdForSubmit);
+          setPhase(`Submitted${pendingPathLabel}.`);
+          if (confirmationRequest) {
+            startBackgroundUpdateLookup(confirmationRequest);
+          }
+          await refreshBalance();
+          onPurchased?.();
+          return;
+        }
       }
 
       if (result.status === "unknown") {
@@ -744,10 +837,13 @@ export function useTrafficPurchase({
       setPreparing(false);
     }
   }, [
+    baselineTotalLimit,
+    cancelBackgroundUpdateLookup,
     canPurchase,
     chargedCc,
     context,
     domainId,
+    effectiveBytes,
     flow,
     ledgerApi,
     memberId,
@@ -763,6 +859,7 @@ export function useTrafficPurchase({
     requiredCc,
     resolvedPath,
     roundContractId,
+    startBackgroundUpdateLookup,
     totalCc,
   ]);
 
@@ -794,12 +891,14 @@ export function useTrafficPurchase({
     submitError,
     phase,
     updateId,
+    updateIdLookupPending,
     commandId,
     approvalUrl,
     outcomeUnknown,
     pendingSubmission,
     recheckOutcome,
     acknowledgeUnknown,
+    startOverAfterUnknown,
     clearOutcome,
     totalCc,
     balanceLoading,

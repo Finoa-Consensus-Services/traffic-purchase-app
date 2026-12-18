@@ -43,6 +43,37 @@ test("purchaseConfirmationFromPrepare reads the submitted transfer", () => {
   assert.equal(purchaseConfirmationFromPrepare({ commands: [] }, expected.submittedAfter), null);
 });
 
+test("purchaseConfirmationFromPrepare reads a legacy AmuletRules_BuyMemberTraffic command", () => {
+  assert.deepEqual(
+    purchaseConfirmationFromPrepare(
+      {
+        synchronizerId: "global-domain::1220",
+        commands: [
+          {
+            ExerciseCommand: {
+              choice: "AmuletRules_BuyMemberTraffic",
+              choiceArgument: {
+                provider: "alice::1220",
+                memberId: "PAR::member::1220",
+                trafficAmount: 1_000_000,
+              },
+            },
+          },
+        ],
+      },
+      expected.submittedAfter,
+    ),
+    {
+      kind: "legacy",
+      senderPartyId: "alice::1220",
+      memberId: "PAR::member::1220",
+      synchronizerId: "global-domain::1220",
+      trafficBytes: 1_000_000,
+      submittedAfter: expected.submittedAfter,
+    },
+  );
+});
+
 test("waitForPurchaseConfirmation returns a confirmed ledger update", async () => {
   const updateId =
     "12201dfe7a8ee46330cd355818379864691f93bab3ca6e3957d410863b0ea8bb147f";

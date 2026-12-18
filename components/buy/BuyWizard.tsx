@@ -57,6 +57,11 @@ import { readBrowserBuyDraft, writeBrowserBuyDraft, type BuyDraft } from "@/lib/
 import { walletSwitchLeavesReceipt } from "@/lib/purchase/wallet-switch";
 import { uiErrorName } from "@/lib/ui-error-name";
 import { useDappContext } from "@/components/DappProvider";
+import { useAppHomeHref, useDisplayNetwork } from "@/components/AppNetworkProvider";
+import {
+  appNetworkLabel,
+  reviewFinalityNotice,
+} from "@/lib/app-network";
 import {
   forgetSavedValidator,
   readSavedValidators,
@@ -162,6 +167,8 @@ const ADDRESS_BOOK_CONSENT_REQUIRED =
   "Optional Preferences storage is off. Enable it in Cookie settings to save validators.";
 
 export function BuyWizard() {
+  const appNetwork = useDisplayNetwork();
+  const homeHref = useAppHomeHref();
   const { primaryAccount: walletPrimaryAccount } = useDappContext();
   const { preferencesAllowed, openSettings: openCookieSettings } = useCookieConsent();
   const { ref: windowRef } = useSmoothSize<HTMLDivElement>();
@@ -419,11 +426,15 @@ export function BuyWizard() {
     setRoundBlocked(true);
   }, []);
 
+  const selectedMember =
+    members.find((member) => member.memberId === selectedMemberId) ?? null;
+
   const purchase = useTrafficPurchase({
     domainId,
     memberId: selectedMemberId,
     rates: quote?.rates ?? null,
     bytes: requestedBytes != null ? String(requestedBytes) : "",
+    baselineTotalLimit: selectedMember?.totalLimit ?? null,
     roundContractId,
     onQuoteStale: handleQuoteStale,
   });
@@ -830,7 +841,7 @@ export function BuyWizard() {
       </a>
       <header className="sticky top-[calc(var(--banner-h,0px)+1rem)] z-30 mx-auto flex w-full max-w-2xl items-center justify-between gap-3 rounded-full border border-white/[0.1] bg-surface/85 py-2.5 pr-2.5 pl-5 bar-shadow backdrop-blur-md">
         <a
-          href="https://devnet.trafficpurchase.cc/"
+          href={homeHref}
           aria-label="Back to home"
           className="group inline-flex h-12 shrink-0 items-center gap-2 rounded-full font-semibold tracking-tight text-ink no-underline transition-colors duration-150 hover:text-accent-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-light"
         >
@@ -956,6 +967,10 @@ export function BuyWizard() {
               <h2 className="text-[clamp(1.8rem,3vw,2.3rem)] leading-tight font-bold tracking-tight text-primary">
                 Validator
               </h2>
+              <p className="text-sm text-ink-muted">
+                Choose the validator that receives traffic. Your connected wallet signs and submits from
+                its own participant, which is usually a different validator.
+              </p>
               {networks.length > 1 ? (
                 <div className="grid gap-2">
                   <p className="text-sm font-semibold">Network</p>
@@ -1046,7 +1061,9 @@ export function BuyWizard() {
                             </div>
                           </div>
                           {member.availableBytes === 0 ? (
-                            <p className="text-sm text-ink-muted">This validator has no traffic left to submit.</p>
+                            <p className="text-sm text-ink-muted">
+                              No traffic is available on this validator. Continue to purchase more.
+                            </p>
                           ) : null}
                           {savedEntry ? (
                             <p className="text-sm text-ink-muted">Saved as {savedEntry.label}</p>
@@ -1105,7 +1122,7 @@ export function BuyWizard() {
               <button
                 className={primaryButton}
                 type="button"
-                disabled={lookingUp || !selected || !quote || selected.availableBytes === 0}
+                disabled={lookingUp || !selected || !quote}
                 onClick={() => setStep("quote")}
               >
                 Continue
@@ -1331,6 +1348,22 @@ export function BuyWizard() {
                     </p>
                   </div>
                 </div>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-white/[0.08] pt-3 text-sm">
+                  <span className="text-ink-muted">Network</span>
+                  <span className="flex min-w-0 flex-wrap items-baseline justify-end gap-x-2">
+                    <span className="font-semibold text-primary">
+                      {appNetworkLabel(appNetwork)}
+                    </span>
+                    {domainId ? (
+                      <span
+                        className="max-w-[16rem] truncate font-mono text-xs text-ink-muted"
+                        title={domainId}
+                      >
+                        {domainId}
+                      </span>
+                    ) : null}
+                  </span>
+                </div>
               </section>
               <p className="flex flex-wrap items-center gap-1.5 text-sm text-ink-muted">
                 <span>{quote.rates.amuletPriceUsd.toFixed(4)} USD per CC</span>
@@ -1348,7 +1381,15 @@ export function BuyWizard() {
                 onRetry={() => void handleRetryQuote()}
               />
               {priceError ? <p className="text-sm text-danger">{priceError}</p> : null}
-              <p className="text-sm text-ink">CC spent on traffic does not come back. The traffic stays with that validator.</p>
+              <p
+                className={
+                  appNetwork === "mainnet"
+                    ? "rounded-md border border-warning/35 bg-warning/10 p-3.5 text-sm font-medium text-ink"
+                    : "text-sm text-ink"
+                }
+              >
+                {reviewFinalityNotice(appNetwork)}
+              </p>
               <PathMenu value={purchase.pathMode} onChange={purchase.setPathMode} />
               {purchase.pathStatus && purchase.pathStatus.path !== "token-standard" ? (
                 partyId ? (
@@ -1410,7 +1451,16 @@ export function BuyWizard() {
                   onChange={(event) => setAgreed(event.target.checked)}
                 />
                 <span>
-                  I agree to the <Link href="/terms" className="font-semibold text-accent-light underline underline-offset-2 transition-colors hover:text-primary">Terms</Link>.
+                  I agree to the{" "}
+                  <Link
+                    href="/terms"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-accent-light underline underline-offset-2 transition-colors hover:text-primary"
+                  >
+                    Terms
+                  </Link>
+                  .
                 </span>
               </label>
               <label className="flex cursor-pointer items-start gap-2.5 text-sm text-ink">
@@ -1504,9 +1554,15 @@ export function BuyWizard() {
                   <button
                     className={secondaryButton}
                     type="button"
-                    onClick={() => setWalletOpen(true)}
+                    onClick={() => {
+                      purchase.startOverAfterUnknown();
+                      setAgreed(false);
+                      setJurisdictionConfirmed(false);
+                      setFurthestRailIndex(0);
+                      setStep("target");
+                    }}
                   >
-                    Open wallet settings
+                    Start over
                   </button>
                 </div>
               ) : null}
@@ -1583,8 +1639,12 @@ export function BuyWizard() {
                   value={
                     purchase.updateId && isCantonUpdateId(purchase.updateId) ? (
                       purchase.updateId
-                    ) : (
+                    ) : purchase.updateIdLookupPending ? (
                       <span className="cc-pending inline-block">Finding the transaction…</span>
+                    ) : partyId && quote ? (
+                      "View wallet on Lighthouse"
+                    ) : (
+                      "Confirmed"
                     )
                   }
                   href={
@@ -1592,9 +1652,11 @@ export function BuyWizard() {
                     quote &&
                     isCantonUpdateId(purchase.updateId)
                       ? lighthouseTransactionUrl(purchase.updateId, quote.scanBaseUrl)
-                      : undefined
+                      : !purchase.updateIdLookupPending && partyId && quote
+                        ? lighthousePartyUrl(partyId, quote.scanBaseUrl)
+                        : undefined
                   }
-                  mono
+                  mono={Boolean(purchase.updateId && isCantonUpdateId(purchase.updateId))}
                 />
               </dl>
               <button
