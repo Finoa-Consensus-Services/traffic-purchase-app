@@ -3,6 +3,8 @@ import test from "node:test";
 import { HSTS_VALUE, transportDecision, type TransportRequest } from "./https-transport";
 
 const HOSTS = [
+  "trafficpurchase.cc",
+  "app.trafficpurchase.cc",
   "devnet.trafficpurchase.cc",
   "app-devnet.trafficpurchase.cc",
   "testnet.trafficpurchase.cc",

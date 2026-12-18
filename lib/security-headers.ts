@@ -20,3 +20,15 @@ export const SECURITY_HEADERS: readonly SecurityHeader[] = [
     value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
   },
 ];
+
+/**
+ * Override framing headers for static legal PDFs served under `/documents/:path*`
+ * so `/terms` and `/privacy` can embed them in a same-origin `<iframe>` while
+ * keeping third-party framing blocked.
+ */
+export const LEGAL_DOCUMENT_HEADERS: readonly SecurityHeader[] = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "SAMEORIGIN" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+];

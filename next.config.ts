@@ -1,5 +1,5 @@
 import type { NextConfig } from "next";
-import { SECURITY_HEADERS } from "./lib/security-headers";
+import { LEGAL_DOCUMENT_HEADERS, SECURITY_HEADERS } from "./lib/security-headers";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: [...SECURITY_HEADERS],
+      },
+      {
+        source: "/documents/:path*",
+        headers: [...LEGAL_DOCUMENT_HEADERS],
       },
     ];
   },

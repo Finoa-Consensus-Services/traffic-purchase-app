@@ -2,9 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import {
+  LegalLanguageToggle,
+  useLegalLanguageOptional,
+} from "@/components/site/LegalLanguageProvider";
 
 export function SiteHeader({ appHref = "/buy" }: { appHref?: string }) {
   const home = usePathname() === "/";
+  const legalLanguage = useLegalLanguageOptional();
   return (
     <header
       className={
@@ -30,7 +35,13 @@ export function SiteHeader({ appHref = "/buy" }: { appHref?: string }) {
           </svg>
           <span>Validator Traffic</span>
         </Link>
-        <nav className="flex items-center gap-5" aria-label="Site">
+        <nav className="flex flex-wrap items-center gap-3 sm:gap-5" aria-label="Site">
+          {legalLanguage ? (
+            <LegalLanguageToggle
+              language={legalLanguage.language}
+              onChange={legalLanguage.setLanguage}
+            />
+          ) : null}
           <Link
             href="/faq"
             className="text-sm font-semibold tracking-tight text-ink-muted no-underline transition-colors hover:text-ink"

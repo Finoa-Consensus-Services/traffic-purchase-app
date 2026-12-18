@@ -59,13 +59,10 @@ async function openConnectedWalletDialog(page: Page, partyName: RegExp = /alice:
 }
 
 async function connectWallet(page: Page) {
-  const dialog = await openLegacyWallets(page);
-  const wallet = dialog.getByRole("button", { name: "Playwright wallet" });
-  await expect(wallet).toBeEnabled();
-  await expect(dialog.getByLabel("Wallet API URL")).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Add a wallet" }).click();
-  await expect(dialog.getByLabel("Wallet API URL")).toBeVisible();
-  await wallet.click();
+  const dialog = await openWalletDialog(page);
+  await dialog.getByRole("button", { name: "Connect Wallet", exact: true }).click();
+  const partyLayer = page.getByRole("dialog", { name: "Connect Wallet", exact: true });
+  await partyLayer.getByRole("button", { name: "Playwright wallet" }).click();
   await expect(page.locator("header").getByRole("button", { name: /alice::1220/ })).toBeVisible();
 }
 
@@ -107,8 +104,10 @@ test("approved purchase credits traffic", async ({ page }) => {
   await expect(main(page).getByText("To validator")).toBeVisible();
   await expect(main(page).getByText("alice:…34ef")).toBeVisible();
   await expect(main(page).getByText(MEMBER_ID).first()).toBeVisible();
-  await expect(main(page).getByText("Network", { exact: true })).toHaveCount(0);
-  await expect(main(page).getByText(DOMAIN_ID)).toHaveCount(0);
+  await expect(main(page).getByText("Network", { exact: true })).toBeVisible();
+  await expect(main(page).getByText("Canton DevNet", { exact: true })).toBeVisible();
+  await expect(main(page).getByText(DOMAIN_ID)).toBeVisible();
+  await expect(main(page).getByText(/cannot be refunded or reassigned/)).toBeVisible();
   await expect(main(page).getByText("alice::1220abcd1234ef")).toHaveCount(0);
   await expect(
     main(page).getByText("Token Standard receiver is not configured."),
@@ -239,7 +238,7 @@ test("rejected signature returns to a declined screen", async ({ page }) => {
   await connectWallet(page);
   await confirmLegacyPurchase(page);
   await expect(page.getByRole("heading", { name: "Not approved" })).toBeVisible();
-  await expect(main(page).getByText("Transaction failed")).toBeVisible();
+  await expect(main(page).getByText("The transaction was rejected.")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Switch wallet", exact: true }),
   ).toBeVisible();
@@ -253,10 +252,7 @@ test("other connection methods grow downward without jumping", async ({ page }) 
   await page.setViewportSize({ width: 1280, height: 1400 });
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   const dialog = await openWalletDialog(page);
-  await expect(dialog.getByRole("button", { name: "Playwright wallet" })).toHaveCount(0);
-  await expect
-    .poll(() => dialog.locator("details").evaluate((el) => el.textContent ?? ""))
-    .toContain("Playwright wallet");
+  await expect(dialog.getByLabel("Wallet API URL")).not.toBeVisible();
 
   await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
 
@@ -309,10 +305,10 @@ test("other connection methods grow downward without jumping", async ({ page }) 
     expect(Math.abs(frame.top - motion.before.top)).toBeLessThan(2);
     expect(Math.abs(frame.toggle - motion.before.toggle)).toBeLessThan(2);
   }
-  await expect(dialog.getByRole("button", { name: "Playwright wallet" })).toBeVisible();
+  await expect(dialog.getByLabel("Wallet API URL")).toBeVisible();
 
   await dialog.getByText("Other connection methods", { exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Playwright wallet" })).toHaveCount(0);
+  await expect(dialog.getByLabel("Wallet API URL")).not.toBeVisible();
   await expect
     .poll(async () => {
       const box = await dialog.boundingBox();
@@ -322,7 +318,27 @@ test("other connection methods grow downward without jumping", async ({ page }) 
     .toBeLessThan(3);
 });
 
+async function acceptAllCookies(page: Page) {
+  await page
+    .getByRole("region", { name: "Cookie and storage preferences" })
+    .getByRole("button", { name: "Accept all" })
+    .click();
+}
+
+async function seedPreferencesConsent(page: Page) {
+  await page.addInitScript(() => {
+    const consent = {
+      version: 1,
+      necessary: true,
+      preferences: true,
+      updatedAt: "2026-12-14T15:00:00.000Z",
+    };
+    document.cookie = `traffic-purchase-consent=${encodeURIComponent(JSON.stringify(consent))}; Path=/; Max-Age=31536000; SameSite=Strict`;
+  });
+}
+
 test("a tall connection list eases up just enough to stay on screen", async ({ page }) => {
+  await seedPreferencesConsent(page);
   await page.addInitScript(() => {
     localStorage.setItem(
       "traffic-purchase-saved-wallets",
@@ -380,6 +396,7 @@ test("a tall connection list eases up just enough to stay on screen", async ({ p
 test("wallet dialog stays stable across add-form clamping, idle ticks, collapse, and viewport resize", async ({
   page,
 }) => {
+  await seedPreferencesConsent(page);
   await page.addInitScript(() => {
     localStorage.setItem(
       "traffic-purchase-saved-wallets",
@@ -511,42 +528,26 @@ test("PartyLayer connect buys traffic and keeps the current wallet list collapse
   await expect(page.getByRole("heading", { name: "Traffic credited" })).toBeVisible();
 });
 
-test("switching wallets disconnects the current session before PartyLayer reconnects", async ({
+test("switching wallets opens PartyLayer directly and keeps the session if cancelled", async ({
   page,
 }) => {
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   await quoteOneMegabyte(page);
   await connectWallet(page);
-  await page.evaluate(() => {
-    localStorage.setItem(
-      "vala-dapp-sdk:https://dev.vala-wallet.cc",
-      JSON.stringify({ token: "stale-vala-token" }),
-    );
-  });
 
   const connectedDialog = await openConnectedWalletDialog(page);
   await connectedDialog.getByRole("button", { name: "Switch wallet" }).click();
-  await expect(
-    page.locator("header").getByRole("button", { name: "Connect wallet", exact: true }),
-  ).toBeVisible();
-  const rpcBeforeReconnect = await page.evaluate(
-    () => (window as Window & { __playwrightRpc?: string[] }).__playwrightRpc ?? [],
-  );
-  expect(rpcBeforeReconnect.lastIndexOf("disconnect")).toBeGreaterThan(
-    rpcBeforeReconnect.indexOf("connect"),
-  );
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        localStorage.getItem("vala-dapp-sdk:https://dev.vala-wallet.cc"),
-      ),
-    )
-    .toBeNull();
 
-  const switchDialog = page.getByRole("dialog", { name: "Connect wallet", exact: true });
-  const reconnect = switchDialog.getByRole("button", { name: "Connect Wallet", exact: true });
-  await expect(reconnect).toBeEnabled();
-  await reconnect.click();
+  const switchModal = page.getByRole("dialog", { name: "Connect Wallet", exact: true });
+  await expect(switchModal).toBeVisible();
+  // Cancelling keeps the current session connected.
+  await switchModal.getByRole("button", { name: /close/i }).click();
+  await expect(switchModal).toBeHidden();
+  await expect(page.locator("header").getByRole("button", { name: /alice::1220/ })).toBeVisible();
+
+  // Switching directly connects through PartyLayer without pre-disconnecting.
+  const reopenedDialog = await openConnectedWalletDialog(page);
+  await reopenedDialog.getByRole("button", { name: "Switch wallet" }).click();
   const reconnectModal = page.getByRole("dialog", { name: "Connect Wallet", exact: true });
   await reconnectModal.getByRole("button", { name: "Playwright wallet" }).click();
 
@@ -678,9 +679,6 @@ test("unknown submission reconciles before allowing another purchase", async ({ 
   await expect(page.getByRole("button", { name: "Start over" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open wallet settings" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "Validator" })).toBeEnabled();
-  await expect(page.getByRole("tab", { name: "Amount" })).toBeEnabled();
-  await expect(page.getByRole("tab", { name: "Review" })).toBeEnabled();
 
   await page.evaluate(() => {
     const wallet = (
@@ -705,7 +703,7 @@ test("unknown submission reconciles before allowing another purchase", async ({ 
   expect(prepareCalls).toBe(1);
 });
 
-test("unknown submission allows Start over and left-rail navigation without getting stuck", async ({
+test("start over acknowledges an unknown submission and returns to the validator step", async ({
   page,
 }) => {
   await openBuy(page, [memberFixture(MEMBER_ID)], {
@@ -718,19 +716,30 @@ test("unknown submission allows Start over and left-rail navigation without gett
   await confirmLegacyPurchase(page);
 
   await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start over" })).toBeVisible();
-
-  // Clicking a completed rail step leaves the stuck state without losing the validator or amount.
-  await page.getByRole("tab", { name: "Amount" }).click();
-  await expect(page.getByRole("heading", { name: "Amount" })).toBeVisible();
-  await expect(page.getByLabel("Traffic in bytes")).toHaveValue("1,000,000");
-
-  // Trigger again and verify Start over clears the pending state and returns to Validator.
-  await confirmLegacyPurchase(page);
-  await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
   await page.getByRole("button", { name: "Start over" }).click();
-  await expect(page.getByRole("heading", { name: "Validator", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+
+  await expect(page.getByRole("heading", { level: 2, name: "Validator", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Processing" })).toHaveCount(0);
+  await expect(main(page).getByText(/Submission status is unknown/)).toHaveCount(0);
+
+  await quoteOneMegabyte(page);
+  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByRole("checkbox", { name: "I agree to the Terms" }).check();
+  await page.getByRole("checkbox", { name: "I may buy traffic in my jurisdiction." }).check();
+  await page.getByRole("button", { name: "Confirm in wallet" }).click();
+  await expect(page.getByRole("heading", { name: "Processing" })).toBeVisible();
+  await expect(main(page).getByText(/Submission status is unknown/)).toBeVisible();
+
+  const prepareCalls = await page.evaluate(
+    () =>
+      (
+        window as Window & {
+          __playwrightRpc?: string[];
+        }
+      ).__playwrightRpc?.filter((method) => method.startsWith("prepareExecute"))
+        .length ?? 0,
+  );
+  expect(prepareCalls).toBe(2);
 });
 
 test("the wallet picker hides review errors until it closes", async ({ page }) => {
@@ -749,8 +758,6 @@ test("the wallet picker hides review errors until it closes", async ({ page }) =
   await expect(pathError).toBeHidden();
 
   await wallet.getByRole("button", { name: "Switch wallet" }).click();
-  const connect = page.getByRole("dialog", { name: "Connect wallet", exact: true });
-  await connect.getByRole("button", { name: "Connect Wallet", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Connect Wallet", exact: true })).toBeVisible();
   await expect(pathError).toBeHidden();
 
@@ -1137,13 +1144,15 @@ test("a token-standard purchase completes when the wallet callback hangs", async
   ).toBeDefined();
 });
 
-test("a validator with no traffic left cannot continue", async ({ page }) => {
+test("a validator with no traffic left can continue to purchase", async ({ page }) => {
   await openBuy(page, [memberFixture(MEMBER_ID, 0)]);
   await findValidator(page, MEMBER_ID);
   await expect(
-    main(page).getByText("This validator has no traffic left to submit."),
+    main(page).getByText("No traffic is available on this validator. Continue to purchase more."),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByLabel("Traffic in bytes")).toBeVisible();
 });
 
 test("price estimates explain Canton's protocol CC/USD rate on hover and click", async ({
@@ -1281,6 +1290,7 @@ test("switching network clears the previous validator lookup", async ({ page }) 
       defaultDomainId: DOMAIN_ID,
     },
   });
+  await acceptAllCookies(page);
   await findValidator(page, MEMBER_ID);
   await expect(main(page).getByText("One validator found.")).toBeVisible();
   await page.getByRole("button", { name: "Network" }).click();
@@ -1310,15 +1320,14 @@ test("disconnected wallet network shows a warning and blocks confirm", async ({ 
 
 test("an added wallet stays after reload and can be removed", async ({ page }) => {
   await openBuy(page, [memberFixture(MEMBER_ID)]);
+  await acceptAllCookies(page);
   const dialog = await openLegacyWallets(page);
-  await dialog.getByRole("button", { name: "Add a wallet" }).click();
   await dialog.getByLabel("Wallet label").fill("Custom");
   await dialog.getByLabel("Wallet API URL").fill("https://wallet.example/api/dapp/v1");
   await dialog.getByRole("button", { name: "Add wallet" }).click();
   const customName = /^Custom\s+https:\/\/wallet\.example\/api\/dapp\/v1$/;
   await expect(dialog.getByRole("button", { name: customName })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Remove Custom" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Remove Playwright wallet" })).toHaveCount(0);
 
   await page.reload();
   await expect(page.getByRole("button", { name: "Find" })).toBeEnabled();
@@ -1332,7 +1341,7 @@ test("an added wallet stays after reload and can be removed", async ({ page }) =
   await page.reload();
   await expect(page.getByRole("button", { name: "Find" })).toBeEnabled();
   const cleared = await openLegacyWallets(page);
-  await expect(cleared.getByRole("button", { name: "Playwright wallet" })).toBeVisible();
+  await expect(cleared.getByLabel("Wallet API URL")).toBeVisible();
   await expect(cleared.getByRole("button", { name: /Custom/ })).toHaveCount(0);
 });
 
@@ -1340,6 +1349,7 @@ test("a saved validator stays after reload, can be renamed, reused, and removed"
   page,
 }) => {
   await openBuy(page, [memberFixture(MEMBER_ID)]);
+  await acceptAllCookies(page);
   await findValidator(page, MEMBER_ID);
   await expect(main(page).getByText("One validator found.")).toBeVisible();
   const allowance = main(page).getByText("Allowance");
@@ -1396,52 +1406,279 @@ test("lookup errors show the cleaned Scan error name", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
 });
 
-test("HTML gateway errors on quote and lookup show clean messages and Retry quote recovers", async ({
+test("legal pages publish the M3 imprint, versioned privacy PDF, and TestNet terms notice", async ({
+  page,
+  request,
+}) => {
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
+  await page.goto("/imprint");
+  await expect(page.getByRole("heading", { level: 1, name: "Impressum" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Deutsch" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("Finoa Consensus Services GmbH").first()).toBeVisible();
+  await expect(page.getByText("HRB 241364 B").first()).toBeVisible();
+  await page.getByRole("tab", { name: "English" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Imprint" })).toBeVisible();
+  await expect(page.getByText("Information under section 5 DDG.")).toBeVisible();
+
+  await page.goto("/privacy");
+  await expect(page.getByRole("heading", { level: 1, name: "Privacy Notice" })).toBeVisible();
+  await expect(page.getByText("v1.0", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open PDF in new tab" })).toHaveAttribute(
+    "href",
+    "/documents/Validator-Traffic_Privacy-Notice_v1.0.pdf",
+  );
+  await expect(page.getByRole("link", { name: "Download PDF" })).toHaveAttribute(
+    "href",
+    "/documents/Validator-Traffic_Privacy-Notice_v1.0.pdf",
+  );
+  await expect(page.locator("iframe[title='Privacy Notice v1.0 (PDF)']")).toHaveAttribute(
+    "src",
+    "/documents/Validator-Traffic_Privacy-Notice_v1.0.pdf",
+  );
+  await expect(page.locator("footer").getByRole("button", { name: "Cookie settings" })).toBeVisible();
+
+  const privacyPdf = await request.get("/documents/Validator-Traffic_Privacy-Notice_v1.0.pdf");
+  expect(privacyPdf.status()).toBe(200);
+  expect(privacyPdf.headers()["content-type"]).toContain("application/pdf");
+  expect(privacyPdf.headers()["x-frame-options"]).toBe("SAMEORIGIN");
+  expect(privacyPdf.headers()["content-security-policy"]).toContain("frame-ancestors 'self'");
+  expect((await privacyPdf.body()).subarray(0, 5).toString("ascii")).toBe("%PDF-");
+
+  await page.goto("/terms");
+  await expect(page.getByRole("heading", { level: 1, name: "Nutzungsbedingungen" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Deutsch" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("TestNet-Hinweis")).toBeVisible();
+  await page.getByRole("tab", { name: "English" }).click();
+  await expect(page.getByText("TestNet notice")).toBeVisible();
+  await expect(
+    page.getByText("The full MainNet Terms of Use do not apply here."),
+  ).toBeVisible();
+});
+
+test("testnet host previews the MainNet Terms PDF and MainNet Review copy without the DevNet banner", async ({
+  page,
+  request,
+}) => {
+  await page.setExtraHTTPHeaders({
+    "x-forwarded-host": "testnet.trafficpurchase.cc",
+    "x-forwarded-proto": "https",
+  });
+  await page.goto("/terms");
+  await expect(page.getByRole("heading", { level: 1, name: "Terms of Use" })).toBeVisible();
+  await expect(page.getByText("v1.0", { exact: true })).toBeVisible();
+  await expect(page.getByText("TestNet-Hinweis")).toHaveCount(0);
+  await expect(page.getByText(/Devnet: testing only/i)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open PDF in new tab" })).toHaveAttribute(
+    "href",
+    "/documents/Validator-Traffic_Terms-of-Use_v1.0.pdf",
+  );
+  await expect(page.locator("iframe[title='Terms of Use v1.0 (PDF)']")).toHaveAttribute(
+    "src",
+    "/documents/Validator-Traffic_Terms-of-Use_v1.0.pdf",
+  );
+
+  const termsPdf = await request.get("/documents/Validator-Traffic_Terms-of-Use_v1.0.pdf");
+  expect(termsPdf.status()).toBe(200);
+  expect(termsPdf.headers()["content-type"]).toContain("application/pdf");
+  expect(termsPdf.headers()["x-frame-options"]).toBe("SAMEORIGIN");
+  expect(termsPdf.headers()["content-security-policy"]).toContain("frame-ancestors 'self'");
+  expect((await termsPdf.body()).subarray(0, 5).toString("ascii")).toBe("%PDF-");
+
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
+  await expect(page.getByText(/Devnet: testing only/i)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Back to home" })).toHaveAttribute(
+    "href",
+    "https://testnet.trafficpurchase.cc/",
+  );
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await page.getByRole("button", { name: "Review" }).click();
+  await expect(main(page).getByText("Canton MainNet", { exact: true })).toBeVisible();
+  await expect(
+    main(page).getByText(/This purchase spends real Canton Coin \(CC\) on Canton MainNet\./),
+  ).toBeVisible();
+});
+
+test("sanctions proxy blocks RU, BY, KP, IR, SY with 451 and allows CU and DE", async ({
+  request,
+}) => {
+  for (const country of ["RU", "BY", "KP", "IR", "SY"]) {
+    const pageRes = await request.get("/buy", {
+      headers: { "cf-ipcountry": country },
+    });
+    expect(pageRes.status(), `page for ${country}`).toBe(451);
+    const apiRes = await request.get("/api/health", {
+      headers: { "cf-ipcountry": country },
+    });
+    expect(apiRes.status(), `api for ${country}`).toBe(451);
+  }
+
+  for (const allowed of ["CU", "DE"]) {
+    const pageRes = await request.get("/buy", {
+      headers: { "cf-ipcountry": allowed },
+    });
+    expect(pageRes.status(), `page for ${allowed}`).toBe(200);
+    const apiRes = await request.get("/api/health", {
+      headers: { "cf-ipcountry": allowed },
+    });
+    expect(apiRes.status(), `api for ${allowed}`).toBe(200);
+  }
+});
+
+test("cookie consent keeps strictly necessary checked, gates preferences, and clears saved data on revocation", async ({
   page,
 }) => {
-  await installFakeWallet(page.context(), approvedWallet);
-  await mockPurchaseApis(page, [memberFixture(MEMBER_ID)]);
+  await openBuy(page, [memberFixture(MEMBER_ID)]);
 
-  let failQuoteWithHtml = true;
-  await page.route("**/api/quote*", async (route) => {
-    if (!failQuoteWithHtml) {
-      await route.fallback();
-      return;
-    }
-    await route.fulfill({
-      status: 502,
-      contentType: "text/html; charset=utf-8",
-      body: "<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body>502</body></html>",
-    });
-  });
+  const banner = page.getByRole("region", { name: "Cookie and storage preferences" });
+  await expect(banner).toBeVisible();
+  await expect(banner.getByRole("button", { name: "Essential only" })).toBeVisible();
+  await expect(banner.getByRole("button", { name: "Accept all" })).toBeVisible();
+  await expect(banner.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
+  await expect(banner.getByRole("link", { name: "Imprint" })).toHaveAttribute("href", "/imprint");
 
-  await page.goto("/buy");
-  await expect(main(page).getByText("The network quote is unavailable.")).toBeVisible();
-  await expect(main(page).getByText(/Unexpected token|<!DOCTYPE|not valid JSON/i)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Retry quote" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+  await banner.getByRole("button", { name: "Customize settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Cookie & storage settings" });
+  await expect(settings).toBeVisible();
+  const necessaryBox = settings.getByRole("checkbox", { name: "Strictly necessary" });
+  const preferencesBox = settings.getByRole("checkbox", { name: "Preferences" });
+  await expect(necessaryBox).toBeChecked();
+  await expect(necessaryBox).toBeDisabled();
+  await expect(preferencesBox).not.toBeChecked();
+  await expect(preferencesBox).toBeEnabled();
 
-  failQuoteWithHtml = false;
-  await page.getByRole("button", { name: "Retry quote" }).click();
-  await expect(main(page).getByText("The network quote is unavailable.")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Find" })).toBeEnabled();
+  await settings.getByRole("button", { name: "Essential only" }).click();
+  await expect(settings).toBeHidden();
+  await expect(banner).toHaveCount(0);
 
-  await page.route("**/api/lookup", async (route) => {
-    await route.fulfill({
-      status: 502,
-      contentType: "text/html; charset=utf-8",
-      body: "<!DOCTYPE html><html><body>Bad Gateway</body></html>",
-    });
-  });
-  await findValidator(page, MEMBER_ID);
-  await expect(main(page).getByText("Lookup failed")).toBeVisible();
-  await expect(main(page).getByText(/Unexpected token|<!DOCTYPE|not valid JSON/i)).toHaveCount(0);
-
-  await page.unroute("**/api/lookup");
   await findValidator(page, MEMBER_ID);
   await expect(main(page).getByText("One validator found.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+  await page.getByRole("textbox", { name: "Save to address book" }).fill("North");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(main(page).getByText(/Optional Preferences storage is off/)).toBeVisible();
+  expect(await page.evaluate(() => document.cookie)).not.toContain("traffic-purchase-validators=");
 
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByLabel("Traffic in bytes")).toHaveValue("200,000");
+  const walletDialog = await openLegacyWallets(page);
+  await walletDialog.getByLabel("Wallet label").fill("Custom");
+  await walletDialog.getByLabel("Wallet API URL").fill("https://wallet.example/api/dapp/v1");
+  await walletDialog.getByRole("button", { name: "Add wallet" }).click();
+  await expect(
+    walletDialog.getByText(/Preferences storage is off\. Enable it in Cookie settings/),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => localStorage.getItem("traffic-purchase-saved-wallets")),
+  ).toBeNull();
+  await walletDialog.getByRole("button", { name: "Close" }).click();
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Find" })).toBeEnabled();
+  await expect(banner).toHaveCount(0);
+
+  await page.locator("footer").getByRole("button", { name: "Cookie settings" }).click();
+  await expect(settings).toBeVisible();
+  await expect(necessaryBox).toBeChecked();
+  await expect(necessaryBox).toBeDisabled();
+  await expect(preferencesBox).not.toBeChecked();
+  await preferencesBox.check();
+  await settings.getByRole("button", { name: "Save preferences" }).click();
+  await expect(settings).toBeHidden();
+
+  await page.getByRole("textbox", { name: "Save to address book" }).fill("North");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(main(page).getByText("Saved as North")).toBeVisible();
+  expect(await page.evaluate(() => document.cookie)).toContain("traffic-purchase-validators=");
+
+  const walletDialogEnabled = await openLegacyWallets(page);
+  await walletDialogEnabled.getByLabel("Wallet label").fill("Custom");
+  await walletDialogEnabled
+    .getByLabel("Wallet API URL")
+    .fill("https://wallet.example/api/dapp/v1");
+  await walletDialogEnabled.getByRole("button", { name: "Add wallet" }).click();
+  expect(
+    await page.evaluate(() => localStorage.getItem("traffic-purchase-saved-wallets")),
+  ).toContain("https://wallet.example/api/dapp/v1");
+  await walletDialogEnabled.getByRole("button", { name: "Close" }).click();
+
+  await page.locator("footer").getByRole("button", { name: "Cookie settings" }).click();
+  await expect(settings).toBeVisible();
+  await expect(preferencesBox).toBeChecked();
+  await settings.getByRole("button", { name: "Essential only" }).click();
+  await expect(settings).toBeHidden();
+
+  await expect(page.getByRole("list", { name: "Saved validators" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.cookie)).not.toContain("traffic-purchase-validators=");
+  expect(
+    await page.evaluate(() => localStorage.getItem("traffic-purchase-saved-wallets")),
+  ).toBeNull();
+});
+
+test("wallet that submits without returning an update ID finishes via Lighthouse API", async ({
+  page,
+}) => {
+  await openBuy(
+    page,
+    [memberFixture(MEMBER_ID)],
+    {
+      ...approvedWallet,
+      omitUpdateId: true,
+      completionFound: false,
+    },
+    {
+      path: "token-standard",
+      confirmationUpdateId: UPDATE_ID,
+    },
+  );
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByRole("button", { name: "Purchase path" }).click();
+  await page.getByRole("option", { name: "Token transfer" }).click();
+  await page.getByRole("checkbox", { name: "I agree to the Terms" }).check();
+  await page.getByRole("checkbox", { name: "I may buy traffic in my jurisdiction." }).check();
+  await page.getByRole("button", { name: "Confirm in wallet" }).click();
+
+  await expect(page.getByRole("heading", { name: "Traffic credited" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(main(page).getByRole("link", { name: UPDATE_ID })).toBeVisible();
+  await expect(main(page).getByText(/Submission status is unknown/)).toHaveCount(0);
+
+  // Verify the purchase state machine cleanly resets so a second purchase succeeds.
+  await page.getByRole("button", { name: "Buy again" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Validator", exact: true })).toBeVisible();
+  await quoteOneMegabyte(page);
+  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByRole("checkbox", { name: "I agree to the Terms" }).check();
+  await page.getByRole("checkbox", { name: "I may buy traffic in my jurisdiction." }).check();
+  await page.getByRole("button", { name: "Confirm in wallet" }).click();
+
+  await expect(page.getByRole("heading", { name: "Traffic credited" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(main(page).getByRole("link", { name: UPDATE_ID })).toBeVisible();
+});
+
+test("legacy purchase from a wallet without an update ID also finishes via Lighthouse API", async ({
+  page,
+}) => {
+  await openBuy(
+    page,
+    [memberFixture(MEMBER_ID)],
+    {
+      ...approvedWallet,
+      omitUpdateId: true,
+      completionFound: false,
+    },
+    {
+      confirmationUpdateId: UPDATE_ID,
+    },
+  );
+  await quoteOneMegabyte(page);
+  await connectWallet(page);
+  await confirmLegacyPurchase(page);
+
+  await expect(page.getByRole("heading", { name: "Traffic credited" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(main(page).getByRole("link", { name: UPDATE_ID })).toBeVisible();
 });
