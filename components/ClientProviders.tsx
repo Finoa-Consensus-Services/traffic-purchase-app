@@ -2,6 +2,9 @@
 
 import dynamic from "next/dynamic";
 import type { ReactNode } from "react";
+import { AppNetworkProvider } from "@/components/AppNetworkProvider";
+import { CookieConsentProvider } from "@/components/site/CookieConsent";
+import type { AppNetwork } from "@/lib/app-network";
 
 const WalletProviders = dynamic(
   () => import("@/components/WalletProviders").then((mod) => mod.WalletProviders),
@@ -11,21 +14,27 @@ const WalletProviders = dynamic(
 export function ClientProviders({
   children,
   appOrigin,
-  devnet,
-  walletConnectProjectId,
+  appNetwork,
+  displayNetwork = appNetwork,
+  homeHref,
 }: {
   children: ReactNode;
   appOrigin: string;
-  devnet: boolean;
-  walletConnectProjectId?: string;
+  appNetwork: AppNetwork;
+  displayNetwork?: AppNetwork;
+  homeHref?: string;
 }) {
   return (
-    <WalletProviders
-      appOrigin={appOrigin}
-      devnet={devnet}
-      walletConnectProjectId={walletConnectProjectId}
+    <AppNetworkProvider
+      network={appNetwork}
+      displayNetwork={displayNetwork}
+      homeHref={homeHref}
     >
-      {children}
-    </WalletProviders>
+      <CookieConsentProvider>
+        <WalletProviders appOrigin={appOrigin} appNetwork={appNetwork}>
+          {children}
+        </WalletProviders>
+      </CookieConsentProvider>
+    </AppNetworkProvider>
   );
 }

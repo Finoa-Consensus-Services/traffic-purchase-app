@@ -4,6 +4,7 @@ import {
   MAX_SAVED_VALIDATORS,
   MAX_VALIDATOR_LABEL_LENGTH,
   VALIDATORS_COOKIE_NAME,
+  clearSavedValidators,
   forgetSavedValidator,
   readSavedValidators,
   renameSavedValidator,
@@ -150,4 +151,12 @@ test("a refused cookie write leaves the address book unchanged", () => {
   assert.deepEqual(readSavedValidators(cookies.store), [
     { label: "North", memberId },
   ]);
+});
+
+test("clearSavedValidators expires the address book cookie immediately", () => {
+  const cookies = memoryCookies(true);
+  saveValidator("North", memberId, cookies.store);
+  assert.equal(clearSavedValidators(cookies.store), true);
+  assert.equal(cookies.writes.at(-1), `${VALIDATORS_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Strict; Secure`);
+  assert.deepEqual(readSavedValidators(cookies.store), []);
 });

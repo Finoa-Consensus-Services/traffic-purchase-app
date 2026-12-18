@@ -216,3 +216,17 @@ export function forgetSavedValidator(
     store,
   );
 }
+
+/** Expire the address-book cookie immediately (e.g. when optional Preferences storage is revoked). */
+export function clearSavedValidators(
+  store: ValidatorCookieStore | null = browserCookieStore(),
+): boolean {
+  if (!store) return false;
+  const secure = store.secure ? "; Secure" : "";
+  const cookie = `${VALIDATORS_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Strict${secure}`;
+  try {
+    return store.write(cookie) !== false;
+  } catch {
+    return false;
+  }
+}

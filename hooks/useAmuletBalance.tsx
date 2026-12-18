@@ -10,7 +10,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { LedgerApiParams } from "@canton-network/dapp-sdk";
 import {
   canReadLedgerAccount,
   ledgerAccountBlockReason,
@@ -62,12 +61,8 @@ export function AmuletBalanceProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     setError(null);
     try {
-      const walletLedgerApi = async (params: LedgerApiParams) => {
-        const result = await ledgerApi(params);
-        return result as Record<string, unknown>;
-      };
       const { totalCc: next, holdings } = await fetchAmuletBalanceCc(
-        walletLedgerApi,
+        ledgerApi,
         partyId,
       );
       if (!isCurrent()) return;

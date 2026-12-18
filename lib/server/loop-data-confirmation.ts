@@ -1,5 +1,4 @@
-import { isLedgerUpdateId } from "@/lib/purchase/ledger-update-id";
-import { readJsonBody } from "@/lib/http-json";
+import { isCantonUpdateId } from "@partylayer/core";
 import { cantonNetworkFromEnv } from "@/lib/purchase/network-info";
 import { isRecord, readString as asString } from "@/lib/json-guards";
 
@@ -135,10 +134,7 @@ export const findLoopDataPurchaseUpdateId = async (
   if (!listResponse.ok) {
     throw new Error(`Loop Data returned ${listResponse.status} for party transactions.`);
   }
-  const list = await readJsonBody(listResponse);
-  if (list === null) {
-    throw new Error("Loop Data returned non-JSON for party transactions.");
-  }
+  const list = (await listResponse.json()) as unknown;
   const transactions =
     isRecord(list) && Array.isArray(list.transactions)
       ? (list.transactions as LoopDataTransactionSummary[])
@@ -149,7 +145,7 @@ export const findLoopDataPurchaseUpdateId = async (
     const recordTime = asString(transaction.record_time);
     return (
       updateId !== null &&
-      isLedgerUpdateId(updateId) &&
+      isCantonUpdateId(updateId) &&
       recordTime !== null &&
       Date.parse(recordTime) >= submittedAfter &&
       transaction.choice === "TransferFactory_Transfer"
@@ -169,8 +165,8 @@ export const findLoopDataPurchaseUpdateId = async (
     );
     if (!detailResponse.ok) continue;
 
-    const details = await readJsonBody(detailResponse);
-    if (!details || !matchingTransferEvent(details, expected)) continue;
+    const details = (await detailResponse.json()) as unknown;
+    if (!matchingTransferEvent(details, expected)) continue;
     const at = Date.parse(candidate.record_time as string);
     if (!best || at < best.at) best = { updateId, at };
   }

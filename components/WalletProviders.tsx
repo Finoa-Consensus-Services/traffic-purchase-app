@@ -4,38 +4,26 @@ import dynamic from "next/dynamic";
 import type { ReactNode } from "react";
 import { DappProvider } from "@/components/DappProvider";
 import { AmuletBalanceProvider } from "@/hooks/useAmuletBalance";
+import type { AppNetwork } from "@/lib/app-network";
 
 const PartyLayerShell = dynamic(
   () => import("@/components/PartyLayerShell").then((mod) => mod.PartyLayerShell),
   { ssr: false },
 );
 
-const PartyLayerSessionSync = dynamic(
-  () => import("@/components/PartyLayerSessionSync").then((mod) => mod.PartyLayerSessionSync),
-  { ssr: false },
-);
-
 export function WalletProviders({
   children,
-  appOrigin,
-  devnet,
-  walletConnectProjectId,
+  appNetwork,
 }: {
   children: ReactNode;
   appOrigin: string;
-  devnet: boolean;
-  walletConnectProjectId?: string;
+  appNetwork: AppNetwork;
 }) {
-  const wallet = (
-    <DappProvider appOrigin={appOrigin} partyLayerEnabled={devnet}>
-      {devnet ? <PartyLayerSessionSync /> : null}
-      <AmuletBalanceProvider>{children}</AmuletBalanceProvider>
-    </DappProvider>
-  );
-
-  if (!devnet) return wallet;
-
   return (
-    <PartyLayerShell walletConnectProjectId={walletConnectProjectId}>{wallet}</PartyLayerShell>
+    <PartyLayerShell appNetwork={appNetwork}>
+      <DappProvider>
+        <AmuletBalanceProvider>{children}</AmuletBalanceProvider>
+      </DappProvider>
+    </PartyLayerShell>
   );
 }

@@ -1,8 +1,5 @@
-import {
-  errorCodes,
-  getMessageFromCode,
-  toJsonRpcError,
-} from "@canton-network/core-rpc-errors";
+import { PartyLayerError } from "@partylayer/core";
+import { JSON_RPC_ERRORS, RPC_ERRORS } from "@partylayer/provider";
 
 export type WalletFailurePhase =
   | "connection"
@@ -56,73 +53,102 @@ export function sanitizeProviderErrorMessage(message: string): string {
     .slice(0, 320);
 }
 
-/** Normalize wallet / SDK failures to a CIP-0103 `JsonRpcError` when possible. */
-function normalizeProviderError(error: unknown) {
-  return toJsonRpcError(error);
-}
-
 export function rpcCodeFromProviderError(error: unknown): number | null {
-  try {
-    return normalizeProviderError(error).code;
-  } catch {
-    return null;
+  const code = errorCode(error);
+  if (typeof code === "number") return code;
+  if (typeof code === "string") {
+    switch (code) {
+      case "USER_REJECTED":
+        return RPC_ERRORS.USER_REJECTED;
+      case "ORIGIN_NOT_ALLOWED":
+        return RPC_ERRORS.UNAUTHORIZED;
+      case "CAPABILITY_NOT_SUPPORTED":
+        return RPC_ERRORS.UNSUPPORTED_METHOD;
+      case "SESSION_EXPIRED":
+        return RPC_ERRORS.DISCONNECTED;
+      case "NETWORK_MISMATCH":
+        return RPC_ERRORS.CHAIN_DISCONNECTED;
+      case "TRANSACTION_REJECTED":
+        return JSON_RPC_ERRORS.TRANSACTION_REJECTED;
+      default:
+        break;
+    }
   }
+  const cause = asRecord(error)?.cause;
+  if (cause && cause !== error) return rpcCodeFromProviderError(cause);
+  return null;
 }
 
 export function messageForProviderError(error: unknown): string {
   if (!error || typeof error !== "object") {
     return "The wallet request failed.";
   }
-  try {
-    const normalized = normalizeProviderError(error);
-    const code = normalized.code;
-    const fallback =
-      typeof normalized.message === "string" && normalized.message.length > 0
-        ? normalized.message
-        : getMessageFromCode(code);
 
-    const upper = fallback.toUpperCase();
-    if (
-      upper.includes("INACTIVE_CONTRACTS") ||
-      upper.includes("LOCAL_VERDICT_INACTIVE_CONTRACTS")
-    ) {
-      return (
-        "The transaction referenced an archived contract (often a stale open mining round or " +
-        "spent CC input). Refresh purchase context and submit again within a few seconds."
-      );
-    }
+  const record = error as { message?: unknown; code?: unknown };
+  const rawMessage =
+    typeof record.message === "string" && record.message.trim().length > 0
+      ? record.message
+      : "";
+  const upper = rawMessage.toUpperCase();
+  if (
+    upper.includes("INACTIVE_CONTRACTS") ||
+    upper.includes("LOCAL_VERDICT_INACTIVE_CONTRACTS")
+  ) {
+    return (
+      "The transaction referenced an archived contract (often a stale open mining round or " +
+      "spent CC input). Refresh purchase context and submit again within a few seconds."
+    );
+  }
 
-    switch (code) {
-      case errorCodes.provider.userRejectedRequest:
+  if (error instanceof PartyLayerError) {
+    switch (error.code) {
+      case "USER_REJECTED":
         return "You declined the request in your wallet.";
-      case errorCodes.provider.unauthorized:
-        return "Not authorized. Connect your wallet and try again.";
-      case errorCodes.provider.unsupportedMethod:
-        return "This wallet does not support that operation.";
-      case errorCodes.provider.disconnected:
-        return "The wallet is disconnected.";
-      case errorCodes.provider.chainDisconnected:
-        return "The wallet is not connected to this network.";
-      case errorCodes.rpc.transactionRejected:
+      case "TRANSACTION_REJECTED":
         return "The transaction was rejected.";
-      case errorCodes.rpc.resourceUnavailable:
-        return "The wallet event channel timed out. Try again.";
-      case errorCodes.rpc.invalidInput:
-        return sanitizeProviderErrorMessage(
-          fallback || "The wallet rejected the request parameters.",
-        );
+      case "ORIGIN_NOT_ALLOWED":
+        return "Not authorized. Connect your wallet and try again.";
+      case "CAPABILITY_NOT_SUPPORTED":
+        return "This wallet does not support that operation.";
+      case "SESSION_EXPIRED":
+        return "The wallet is disconnected.";
+      case "NETWORK_MISMATCH":
+        return "The wallet is not connected to this network.";
+      case "POPUP_BLOCKED":
+        return "The wallet popup was blocked by your browser. Allow pop-ups and try again.";
+      case "TIMEOUT":
+        return "Timed out waiting for the wallet to respond. Try again.";
       default:
-        return sanitizeProviderErrorMessage(
-          fallback || "The wallet request failed.",
-        );
+        break;
     }
-  } catch {
-    const record = error as { message?: string };
-    const message =
-      typeof record.message === "string" && record.message.length > 0
-        ? record.message
-        : "The wallet request failed.";
-    return sanitizeProviderErrorMessage(message);
+  }
+
+  const code = rpcCodeFromProviderError(error);
+  switch (code) {
+    case RPC_ERRORS.USER_REJECTED:
+      return "You declined the request in your wallet.";
+    case RPC_ERRORS.UNAUTHORIZED:
+      return "Not authorized. Connect your wallet and try again.";
+    case RPC_ERRORS.UNSUPPORTED_METHOD:
+    case JSON_RPC_ERRORS.METHOD_NOT_FOUND:
+    case JSON_RPC_ERRORS.METHOD_NOT_SUPPORTED:
+      return "This wallet does not support that operation.";
+    case RPC_ERRORS.DISCONNECTED:
+      return "The wallet is disconnected.";
+    case RPC_ERRORS.CHAIN_DISCONNECTED:
+      return "The wallet is not connected to this network.";
+    case JSON_RPC_ERRORS.TRANSACTION_REJECTED:
+      return "The transaction was rejected.";
+    case JSON_RPC_ERRORS.RESOURCE_UNAVAILABLE:
+      return "The wallet event channel timed out. Try again.";
+    case JSON_RPC_ERRORS.INVALID_INPUT:
+      return sanitizeProviderErrorMessage(
+        rawMessage || "The wallet rejected the request parameters.",
+      );
+    default:
+      return sanitizeProviderErrorMessage(
+        rawMessage || "The wallet request failed.",
+      );
   }
 }
 
@@ -170,7 +196,13 @@ export function providerFailureDiagnostic(
               ? "Nightly"
               : walletId === "bron"
                 ? "Bron"
-                : "Wallet";
+                : walletId === "cauri"
+                  ? "Cauri"
+                  : walletId === "walley"
+                    ? "Walley"
+                    : walletId === "supanova"
+                      ? "Supanova"
+                      : "Wallet";
   const codeLabel = code === undefined ? "" : ` (${String(code)})`;
   return {
     walletId,
@@ -216,7 +248,11 @@ export function isLedgerReadTimeout(error: unknown): boolean {
 
 export function isUnsupportedWalletOperation(error: unknown): boolean {
   const code = rpcCodeFromProviderError(error);
-  if (code === errorCodes.provider.unsupportedMethod) {
+  if (
+    code === RPC_ERRORS.UNSUPPORTED_METHOD ||
+    code === JSON_RPC_ERRORS.METHOD_NOT_FOUND ||
+    code === JSON_RPC_ERRORS.METHOD_NOT_SUPPORTED
+  ) {
     return true;
   }
   if (!error || typeof error !== "object") {

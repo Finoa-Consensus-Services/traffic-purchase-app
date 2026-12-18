@@ -142,7 +142,7 @@ function sceneAt(mode: AssemblyMode, elapsed: number, reduce: boolean): Scene {
     };
   }
 
-  // Strictly monotonic angular velocity; never jumps across phase transitions.
+  // Strictly monotonic angular velocity — never jumps across phase transitions.
   const relayAngle = (elapsed * 0.018) % 360;
 
   if (mode === "done") {
@@ -235,7 +235,7 @@ function sceneAt(mode: AssemblyMode, elapsed: number, reduce: boolean): Scene {
     };
   }
 
-  // "demo": continuous hero loop strictly in cobalt/sky palette (zero green/blue jumps)
+  // "demo" — continuous hero loop strictly in cobalt/sky palette (zero green/blue jumps)
   const t = elapsed % CYCLE;
 
   if (t < REST) {

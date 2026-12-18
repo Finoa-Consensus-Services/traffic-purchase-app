@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   SAVED_WALLETS_KEY,
+  clearSavedWallets,
   forgetSavedWallet,
   readSavedWallets,
   rememberSavedWallet,
@@ -76,4 +77,12 @@ test("forgetSavedWallet removes one wallet and leaves the rest", () => {
     { label: "Other", dappApiUrl: "http://localhost:3000/api/dapp/v1" },
   ]);
   assert.equal(forgetSavedWallet("not a url", storage), false);
+});
+
+test("clearSavedWallets removes the stored key completely", () => {
+  const storage = memoryStorage();
+  rememberSavedWallet("Vala", "https://dev.vala-wallet.cc/api/dapp/v1", storage);
+  assert.equal(clearSavedWallets(storage), true);
+  assert.equal(storage.getItem(SAVED_WALLETS_KEY), null);
+  assert.deepEqual(readSavedWallets(storage), []);
 });

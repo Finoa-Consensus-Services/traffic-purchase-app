@@ -15,10 +15,25 @@ import {
   type WalletAdapter,
 } from "@partylayer/core";
 import { wrapProviderFailure } from "@/lib/dapp/errors";
-import { reportWalletSignatureApproval } from "@/lib/dapp/signature-approval";
-import { reportWalletFailure } from "@/lib/dapp/wallet-interaction";
 import { isRecord } from "@/lib/json-guards";
-import { normalizeLedgerResourceAndQuery } from "@/lib/purchase/ledger-update-id";
+
+const COMPLETIONS_RESOURCE = "/v2/commands/completions";
+const COMPLETIONS_QUERY: Readonly<Record<string, string>> = {
+  limit: "100",
+  stream_idle_timeout_ms: "500",
+};
+
+function normalizeLedgerResourceAndQuery(
+  rawResource: string,
+  extraQuery?: Record<string, unknown>,
+): { resource: string; query?: Record<string, unknown> } {
+  const resource = rawResource.split("?")[0] ?? rawResource;
+  const query =
+    resource === COMPLETIONS_RESOURCE
+      ? { ...COMPLETIONS_QUERY, ...(extraQuery ?? {}) }
+      : extraQuery;
+  return { resource, query };
+}
 
 type ConsoleRequest = { method: string; params?: unknown };
 
@@ -553,7 +568,6 @@ export class ConsoleCip103Adapter implements WalletAdapter {
         const error = new Error(
           "Console Wallet did not answer. Open the extension and try again.",
         );
-        reportWalletFailure("console", "connection", error);
         throw error;
       }
       this.provider = provider;
@@ -574,7 +588,6 @@ export class ConsoleCip103Adapter implements WalletAdapter {
         const recovered = await this.readSession(ctx, this.provider).catch(() => null);
         if (recovered) return recovered;
       }
-      reportWalletFailure("console", "connection", error);
       throw wrapProviderFailure("console", "connection", error);
     }
   }
@@ -660,11 +673,6 @@ export class ConsoleCip103Adapter implements WalletAdapter {
     const provider = this.provider ?? this.locate();
     const useCip103 = this.transportMode === "cip103" && provider !== null;
 
-    const onTxChanged = (event: unknown) => {
-      reportWalletSignatureApproval(event);
-    };
-    provider?.on?.("txChanged", onTxChanged);
-
     let stopTrigger: (() => void) | undefined;
     try {
       let result: unknown;
@@ -700,11 +708,9 @@ export class ConsoleCip103Adapter implements WalletAdapter {
         updateId: executed.updateId,
       };
     } catch (error) {
-      reportWalletFailure("console", "transaction preparation", error);
       throw wrapProviderFailure("console", "transaction preparation", error);
     } finally {
       stopTrigger?.();
-      provider?.removeListener?.("txChanged", onTxChanged);
     }
   }
 
@@ -916,7 +922,6 @@ export class ConsoleCip103Adapter implements WalletAdapter {
           return;
         }
         const txEvent = data.data;
-        reportWalletSignatureApproval(txEvent);
         if (settled || !commandId || txEvent.commandId !== commandId) return;
         if (txEvent.status === "executed") {
           settled = true;

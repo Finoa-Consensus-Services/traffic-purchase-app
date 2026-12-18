@@ -1,8 +1,14 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
+import type { TestBannerNetwork } from "@/lib/devnet-banner";
 
-export const DevnetBanner = () => {
+const BANNER_COPY: Record<TestBannerNetwork, string> = {
+  devnet: "Devnet: testing only. Connect a Devnet wallet. Purchases here have no value.",
+  testnet: "TestNet: testing only. Connect a TestNet wallet. Purchases here have no value.",
+};
+
+export const DevnetBanner = ({ network = "devnet" }: { network?: TestBannerNetwork }) => {
   const bannerRef = useRef<HTMLParagraphElement>(null);
 
   useLayoutEffect(() => {
@@ -29,7 +35,7 @@ export const DevnetBanner = () => {
       role="note"
     >
       <span className="status-breathe size-2 shrink-0 rounded-full bg-warning shadow-[0_0_8px_rgb(251_191_36/0.6)]" aria-hidden="true" />
-      <span>Devnet: testing only. Connect a Devnet wallet. Purchases here have no value.</span>
+      <span>{BANNER_COPY[network]}</span>
     </p>
   );
 };

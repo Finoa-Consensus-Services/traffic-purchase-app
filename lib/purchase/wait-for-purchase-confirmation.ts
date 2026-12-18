@@ -1,8 +1,4 @@
-import {
-  isLedgerUpdateId,
-  resolveSubmittedUpdateId,
-} from "@/lib/purchase/ledger-update-id";
-import { isJsonRecord, readJsonBody } from "@/lib/http-json";
+import { isCantonUpdateId } from "@partylayer/core";
 import { isRecord } from "@/lib/json-guards";
 
 export type PurchaseConfirmationRequest = {
@@ -69,10 +65,10 @@ const waitForNextAttempt = (
 ): Promise<void> =>
   new Promise((resolve, reject) => {
     const handleAbort = () => {
-      window.clearTimeout(timer);
+      clearTimeout(timer);
       reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
     };
-    const timer = window.setTimeout(() => {
+    const timer = setTimeout(() => {
       signal.removeEventListener("abort", handleAbort);
       resolve();
     }, delayMs);
@@ -81,7 +77,7 @@ const waitForNextAttempt = (
 
 /**
  * Give PartyLayer and the wallet time to report the update before asking Loop Data
- * as a fallback.
+ * as a fallback while a wallet callback is still hanging.
  */
 export const PURCHASE_CONFIRMATION_FALLBACK_DELAY_MS = 8_000;
 
@@ -104,21 +100,14 @@ export const waitForPurchaseConfirmation = async (
     try {
       const response = await fetcher("/api/purchase/confirmation", {
         method: "POST",
-        headers: {
-          accept: "application/json",
-          "content-type": "application/json",
-        },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify(expected),
         cache: "no-store",
         signal: options.signal,
       });
       if (response.ok) {
-        const body = await readJsonBody(response);
-        if (
-          isJsonRecord(body) &&
-          typeof body.updateId === "string" &&
-          isLedgerUpdateId(body.updateId)
-        ) {
+        const body = (await response.json()) as { updateId?: unknown };
+        if (typeof body.updateId === "string" && isCantonUpdateId(body.updateId)) {
           return body.updateId;
         }
       }
@@ -131,33 +120,3 @@ export const waitForPurchaseConfirmation = async (
 
   throw options.signal.reason ?? new DOMException("Aborted", "AbortError");
 };
-
-/** The wallet can accept a purchase before it reports the ledger update id. */
-export async function recoverLedgerUpdateId(input: {
-  ledgerApi: Parameters<typeof resolveSubmittedUpdateId>[0];
-  partyId: string;
-  userId?: string | null;
-  commandId: string;
-  beginExclusive: number;
-  confirmation: PurchaseConfirmationRequest | null;
-  fetch?: typeof fetch;
-}): Promise<string | null> {
-  const fromLedger = await resolveSubmittedUpdateId(input.ledgerApi, {
-    partyId: input.partyId,
-    userId: input.userId,
-    commandOrSubmissionIds: input.commandId ? [input.commandId] : [],
-    beginExclusive: input.beginExclusive,
-    attempts: 8,
-  });
-  if (fromLedger && isLedgerUpdateId(fromLedger)) return fromLedger;
-  if (!input.confirmation) return null;
-  try {
-    return await waitForPurchaseConfirmation(input.confirmation, {
-      signal: AbortSignal.timeout(30_000),
-      initialDelayMs: 0,
-      fetch: input.fetch,
-    });
-  } catch {
-    return null;
-  }
-}

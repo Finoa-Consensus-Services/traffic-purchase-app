@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isCantonUpdateId, PopupBlockedError } from "@partylayer/core";
+import {
+  usePartyLayer,
+  useTransactionFlow,
+  type TransactionConfirmation,
+} from "@partylayer/react";
+import { createWalletLedgerReader } from "@partylayer/sdk";
 import {
   quoteFromBytes,
   tokenStandardCcFromBytes,
@@ -16,36 +23,17 @@ import type { TransferFactoryContext } from "@/lib/purchase/fetch-transfer-facto
 import type { PurchasePath } from "@/lib/purchase/paths";
 import { buildTrafficPurchasePrepareExecute } from "@/lib/purchase/build-traffic-purchase";
 import {
-  isLedgerUpdateId,
-  needsLedgerUpdateLookup,
-  readLedgerEndOffset,
-  resolveSubmittedUpdateId,
-} from "@/lib/purchase/ledger-update-id";
-import {
   formatInsufficientAmuletBalance,
   selectInputAmuletCids,
 } from "@/lib/purchase/amulet-ledger";
-import { subscribeWalletSignatureApproval } from "@/lib/dapp/signature-approval";
 import {
-  submitPrepareExecute,
-  type SubmitProvider,
-} from "@/lib/dapp/transactions";
-import {
-  purchaseConfirmationFromPrepare,
   PURCHASE_CONFIRMATION_FALLBACK_DELAY_MS,
-  recoverLedgerUpdateId,
+  purchaseConfirmationFromPrepare,
   waitForPurchaseConfirmation,
+  type PurchaseConfirmationRequest,
 } from "@/lib/purchase/wait-for-purchase-confirmation";
 import { canReadLedgerAccount } from "@/lib/dapp/account-readiness";
-import { extractApiError, isJsonRecord, readJsonBody } from "@/lib/http-json";
-import {
-  clearBrowserPendingSubmission,
-  executeBeforeFromPrepare,
-  pendingSubmissionExpired,
-  readBrowserPendingSubmission,
-  writeBrowserPendingSubmission,
-  type PendingSubmission,
-} from "@/lib/purchase/pending-submission";
+import { messageForProviderError } from "@/lib/dapp/errors";
 import { useDappContext } from "@/components/DappProvider";
 import { useAmuletBalance } from "@/hooks/useAmuletBalance";
 import { legacyBuyMemberTrafficInputMinCc } from "@/lib/purchase/legacy-input-buffer";
@@ -53,6 +41,14 @@ import { legacyBuyMemberTrafficInputMinCc } from "@/lib/purchase/legacy-input-bu
 export const QUOTE_ROUND_CHANGED = "The CC price changed. Review the updated amount.";
 
 type PathMode = "token-standard" | "legacy";
+
+export type PendingPurchaseSummary = {
+  id: string;
+  partyId: string;
+  commandId?: string;
+  memberId?: string;
+  requestedBytes?: number;
+};
 
 type PathStatusResponse = {
   ok: true;
@@ -75,20 +71,18 @@ function withSynchronizer(path: string, synchronizerId: string) {
 }
 
 async function fetchPurchaseContextJson(domainId: string): Promise<PurchaseContext> {
-  const response = await fetch(withSynchronizer("/api/purchase-context", domainId), {
-    cache: "no-store",
-    headers: { accept: "application/json" },
-  });
-  const body = await readJsonBody(response);
-  if (
-    !response.ok ||
-    !isJsonRecord(body) ||
-    body.ok !== true ||
-    !isJsonRecord(body.context)
-  ) {
-    throw new Error(extractApiError(body, "Purchase context unavailable"));
+  const response = await fetch(withSynchronizer("/api/purchase-context", domainId));
+  const body = (await response.json()) as
+    | { ok: true; context: PurchaseContext }
+    | { error?: string };
+  if (!response.ok || !("ok" in body) || !body.ok) {
+    throw new Error(
+      "error" in body && body.error
+        ? body.error
+        : "Purchase context unavailable",
+    );
   }
-  return body.context as PurchaseContext;
+  return body.context;
 }
 
 type Options = {
@@ -102,6 +96,10 @@ type Options = {
   onPurchased?: () => void;
 };
 
+const DEVNET_CAIP2 = "canton:da-devnet";
+const UNKNOWN_STATUS_MESSAGE =
+  "Submission status is unknown. Check your wallet before retrying.";
+
 export function useTrafficPurchase({
   domainId,
   memberId,
@@ -111,15 +109,13 @@ export function useTrafficPurchase({
   onQuoteStale,
   onPurchased,
 }: Options) {
+  const client = usePartyLayer();
   const {
     connection,
     primaryAccount,
     status,
     ledgerApi,
-    purchaseSession,
     previewCc,
-    approvalUrl: walletApprovalUrl,
-    clearApprovalUrl,
     disconnectWallet,
   } = useDappContext();
   const {
@@ -128,28 +124,177 @@ export function useTrafficPurchase({
     error: balanceError,
     refresh: refreshBalance,
   } = useAmuletBalance();
+
   const [context, setContext] = useState<PurchaseContext | null>(null);
   const [contextError, setContextError] = useState<string | null>(null);
   const [pathStatus, setPathStatus] = useState<PathStatusResponse | null>(null);
   const [pathError, setPathError] = useState<string | null>(null);
   const [pathMode, setPathMode] = useState<PathMode>("token-standard");
-  const restoredPending = useState(() => readBrowserPendingSubmission())[0];
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [phase, setPhase] = useState<string | null>(
-    restoredPending ? "Checking your earlier purchase…" : null,
-  );
+  const [phase, setPhase] = useState<string | null>(null);
   const [updateId, setUpdateId] = useState<string | null>(null);
-  const receiptLookupRef = useRef(0);
-  const [commandId, setCommandId] = useState<string | null>(restoredPending?.commandId ?? null);
+  const [commandId, setCommandId] = useState<string | null>(null);
   const [approvalUrl, setApprovalUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [preparing, setPreparing] = useState(false);
-  const [outcomeUnknown, setOutcomeUnknown] = useState(restoredPending !== null);
-  const [pendingSubmission, setPendingSubmission] = useState<PendingSubmission | null>(
-    restoredPending,
-  );
   const [contextRefresh, setContextRefresh] = useState(0);
   const [pathRefresh, setPathRefresh] = useState(0);
+
+  const pendingConfirmByCommandRef = useRef<Map<string, PurchaseConfirmationRequest>>(
+    new Map(),
+  );
+  const [pendingMetaByCommand, setPendingMetaByCommand] = useState<
+    Record<string, { memberId: string; requestedBytes: number; pathLabel: string }>
+  >({});
+  const handledConfirmedIdsRef = useRef<Set<string>>(new Set());
+
+  const reader = useMemo(
+    () => createWalletLedgerReader(client, { networkId: DEVNET_CAIP2 }),
+    [client],
+  );
+  const sessionUserId = status?.session?.userId;
+
+  const confirm = useCallback(
+    async ({
+      transaction,
+      signal,
+    }: {
+      transaction: {
+        walletId: string;
+        partyId: string;
+        networkId: string;
+        commandId?: string;
+        beginExclusive?: number;
+        updateId?: string;
+        receipt?: { commandId?: string; updateId?: string; submittedAt: number };
+      };
+      signal: AbortSignal;
+    }): Promise<TransactionConfirmation> => {
+      const receiptUpdateId =
+        transaction.receipt?.updateId && isCantonUpdateId(transaction.receipt.updateId)
+          ? transaction.receipt.updateId
+          : null;
+
+      // 1. Primary path: PartyLayer wallet ledger reader (/v2/updates/update-by-id + /v2/commands/completions).
+      let updateByIdUnavailable = false;
+      try {
+        const confirmed = await reader.confirmTransaction({ transaction, signal });
+        if (confirmed.status === "confirmed") {
+          return confirmed;
+        }
+        if (confirmed.status === "failed") {
+          return { status: "failed", reason: confirmed.reason };
+        }
+      } catch {
+        if (signal.aborted) {
+          return { status: "unknown", reason: UNKNOWN_STATUS_MESSAGE };
+        }
+        updateByIdUnavailable = true;
+      }
+
+      // 2. Fallback: explicit /v2/commands/completions lookup via reader.resolveCommand.
+      if (transaction.commandId && !signal.aborted) {
+        try {
+          const resolved = await reader.resolveCommand({
+            commandId: transaction.commandId,
+            beginExclusive: transaction.beginExclusive ?? 0,
+            userId: sessionUserId,
+            signal,
+          });
+          if (resolved.status === "committed" && isCantonUpdateId(resolved.updateId)) {
+            return { status: "confirmed", updateId: resolved.updateId };
+          }
+        } catch {
+          // Continue to receipt / Loop Data fallback.
+        }
+      }
+
+      // If the wallet returned a valid Canton update ID in its receipt and does
+      // not expose /v2/updates/update-by-id, accept the wallet's real update ID.
+      if (receiptUpdateId && updateByIdUnavailable) {
+        return { status: "confirmed", updateId: receiptUpdateId };
+      }
+
+      // 3. Final fallback for Token Standard transfers: Loop Data (/api/purchase/confirmation).
+      const confirmationRequest = transaction.commandId
+        ? pendingConfirmByCommandRef.current.get(transaction.commandId) ?? null
+        : null;
+      if (confirmationRequest && !signal.aborted) {
+        try {
+          const found = await waitForPurchaseConfirmation(confirmationRequest, {
+            signal,
+            initialDelayMs: 0,
+          });
+          if (isCantonUpdateId(found)) {
+            return { status: "confirmed", updateId: found };
+          }
+        } catch {
+          // Aborted or unavailable — stay unknown.
+        }
+      }
+
+      return { status: "unknown", reason: UNKNOWN_STATUS_MESSAGE };
+    },
+    [reader, sessionUserId],
+  );
+
+  const flow = useTransactionFlow({
+    blockWhileUnknown: true,
+    submitTimeoutMs: 60_000,
+    confirmationTimeoutMs: 15_000,
+    confirm,
+  });
+
+  const unresolvedRecord = useMemo(
+    () => flow.transactions.find((record) => record.status === "unknown") ?? null,
+    [flow.transactions],
+  );
+
+  const outcomeUnknown = previewCc === null && unresolvedRecord !== null;
+
+  const pendingSubmission = useMemo<PendingPurchaseSummary | null>(() => {
+    if (!unresolvedRecord) return null;
+    const meta = unresolvedRecord.commandId
+      ? pendingMetaByCommand[unresolvedRecord.commandId]
+      : undefined;
+    return {
+      id: unresolvedRecord.id,
+      partyId: unresolvedRecord.partyId,
+      ...(unresolvedRecord.commandId ? { commandId: unresolvedRecord.commandId } : {}),
+      ...(meta?.memberId ? { memberId: meta.memberId } : {}),
+      ...(meta?.requestedBytes ? { requestedBytes: meta.requestedBytes } : {}),
+    };
+  }, [pendingMetaByCommand, unresolvedRecord]);
+
+  // Reflect restored or externally refined transaction status.
+  useEffect(() => {
+    if (unresolvedRecord) {
+      setCommandId(unresolvedRecord.commandId ?? null);
+      setPhase((current) => current ?? UNKNOWN_STATUS_MESSAGE);
+    }
+  }, [unresolvedRecord]);
+
+  useEffect(() => {
+    const latest = flow.transaction;
+    if (
+      !latest ||
+      latest.status !== "confirmed" ||
+      !latest.updateId ||
+      handledConfirmedIdsRef.current.has(latest.id)
+    ) {
+      return;
+    }
+    handledConfirmedIdsRef.current.add(latest.id);
+    const meta = latest.commandId
+      ? pendingMetaByCommand[latest.commandId]
+      : undefined;
+    setSubmitError(null);
+    setUpdateId(latest.updateId);
+    setCommandId(latest.commandId ?? null);
+    setPhase(`Submitted${meta?.pathLabel ?? ""}.`);
+    void refreshBalance();
+    onPurchased?.();
+  }, [flow.transaction, onPurchased, pendingMetaByCommand, refreshBalance]);
 
   useEffect(() => {
     let cancelled = false;
@@ -183,22 +328,26 @@ export function useTrafficPurchase({
     async function loadPath() {
       setPathError(null);
       try {
-        const headers: Record<string, string> = {
-          accept: "application/json",
-        };
+        const headers: HeadersInit = {};
         if (partyId) {
           headers["x-probe-sender"] = partyId;
         }
         const response = await fetch(
           withSynchronizer("/api/purchase/path-status", domainId),
-          { cache: "no-store", headers },
+          { headers },
         );
-        const body = await readJsonBody(response);
-        if (!response.ok || !isJsonRecord(body) || body.ok !== true) {
-          throw new Error(extractApiError(body, "Purchase path status unavailable"));
+        const body = (await response.json()) as
+          | PathStatusResponse
+          | { error?: string };
+        if (!response.ok || !("ok" in body) || !body.ok) {
+          throw new Error(
+            "error" in body && body.error
+              ? body.error
+              : "Purchase path status unavailable",
+          );
         }
         if (!cancelled) {
-          setPathStatus(body as PathStatusResponse);
+          setPathStatus(body);
         }
       } catch (error) {
         if (!cancelled) {
@@ -270,96 +419,64 @@ export function useTrafficPurchase({
     totalCc !== null &&
     Boolean(domainId) &&
     (resolvedPath !== "token-standard" || Boolean(pathStatus?.receiverPartyId)) &&
-    pendingSubmission === null &&
+    !flow.hasUnresolved &&
     !outcomeUnknown;
 
-  const releasePending = useCallback((next: PendingSubmission | null) => {
-    if (next) writeBrowserPendingSubmission(next);
-    else clearBrowserPendingSubmission();
-    setPendingSubmission(next);
-  }, []);
-
-  const finishPending = useCallback(
-    (foundUpdateId: string, pending: PendingSubmission) => {
-      releasePending(null);
-      setOutcomeUnknown(false);
-      setSubmitError(null);
-      setUpdateId(foundUpdateId);
-      setCommandId(pending.commandId);
-      setPhase(`Submitted${pending.pathLabel}.`);
-      void refreshBalance();
-      onPurchased?.();
-    },
-    [onPurchased, refreshBalance, releasePending],
-  );
-
   const clearOutcome = useCallback(() => {
-    if (readBrowserPendingSubmission()) return;
-    receiptLookupRef.current += 1;
+    if (flow.hasUnresolved) return;
     setPhase(null);
     setUpdateId(null);
     setCommandId(null);
     setSubmitError(null);
     setApprovalUrl(null);
-    setOutcomeUnknown(false);
-    clearApprovalUrl();
-  }, [clearApprovalUrl]);
-
-  const dismissPendingOutcome = useCallback(() => {
-    releasePending(null);
-    receiptLookupRef.current += 1;
-    setPhase(null);
-    setUpdateId(null);
-    setCommandId(null);
-    setSubmitError(null);
-    setApprovalUrl(null);
-    setOutcomeUnknown(false);
-    clearApprovalUrl();
-  }, [clearApprovalUrl, releasePending]);
+  }, [flow.hasUnresolved]);
 
   const recheckOutcome = useCallback(async () => {
-    const pending = readBrowserPendingSubmission();
-    if (!pending) return;
-    if (pendingSubmissionExpired(pending)) {
-      releasePending(null);
-      setOutcomeUnknown(false);
-      setPhase(null);
-      setSubmitError("The earlier purchase window expired. Review the amount before trying again.");
-      return;
-    }
+    if (!unresolvedRecord) return;
     setBusy(true);
     setPhase("Checking the submitted transaction…");
     try {
-      let found: string | null = null;
-      try {
-        found = await resolveSubmittedUpdateId(ledgerApi, {
-          partyId: pending.partyId,
-          userId: pending.userId,
-          commandOrSubmissionIds: [pending.commandId],
-          beginExclusive: pending.beginExclusive,
-        });
-      } catch {
-        found = null;
-      }
-      if ((!found || !isLedgerUpdateId(found)) && pending.confirmation) {
-        try {
-          found = await waitForPurchaseConfirmation(pending.confirmation, {
-            signal: AbortSignal.timeout(4_000),
-            initialDelayMs: 0,
-          });
-        } catch {
-          found = null;
-        }
-      }
-      if (!found || !isLedgerUpdateId(found)) {
-        setPhase("Submission status is still unknown. Check your wallet before retrying.");
+      const reconciled = await flow.reconcile(unresolvedRecord.id);
+      if (reconciled.status === "confirmed" && reconciled.updateId) {
+        handledConfirmedIdsRef.current.add(reconciled.id);
+        const meta = reconciled.commandId
+          ? pendingMetaByCommand[reconciled.commandId]
+          : undefined;
+        setSubmitError(null);
+        setUpdateId(reconciled.updateId);
+        setCommandId(reconciled.commandId ?? null);
+        setPhase(`Submitted${meta?.pathLabel ?? ""}.`);
+        await refreshBalance();
+        onPurchased?.();
         return;
       }
-      finishPending(found, pending);
+      if (reconciled.status === "failed" || reconciled.status === "rejected") {
+        setSubmitError(
+          reconciled.error
+            ? messageForProviderError(reconciled.error)
+            : "The purchase was not confirmed.",
+        );
+        setPhase(null);
+        return;
+      }
+      setPhase(UNKNOWN_STATUS_MESSAGE);
+    } catch (error) {
+      setPhase(
+        error instanceof Error && error.message
+          ? error.message
+          : UNKNOWN_STATUS_MESSAGE,
+      );
     } finally {
       setBusy(false);
     }
-  }, [finishPending, ledgerApi, releasePending]);
+  }, [flow, onPurchased, pendingMetaByCommand, refreshBalance, unresolvedRecord]);
+
+  const acknowledgeUnknown = useCallback(() => {
+    if (!unresolvedRecord) return;
+    flow.acknowledgeUnknown(unresolvedRecord.id);
+    setPhase(null);
+    setSubmitError("Dismissed after confirming the earlier transaction did not commit.");
+  }, [flow, unresolvedRecord]);
 
   const onPurchase = useCallback(async () => {
     if (!canPurchase || !context || !memberId || !priced || !primaryAccount || !rates) {
@@ -381,8 +498,7 @@ export function useTrafficPurchase({
     setUpdateId(null);
     setCommandId(null);
     setApprovalUrl(null);
-    setOutcomeUnknown(false);
-    clearApprovalUrl();
+
     if (previewCc !== null) {
       setBusy(true);
       setPhase("Waiting for wallet approval…");
@@ -395,12 +511,9 @@ export function useTrafficPurchase({
       setPreparing(false);
       return;
     }
+
     setPhase("Fetching latest purchase context…");
     try {
-      const ledger = async (params: Parameters<typeof ledgerApi>[0]) => {
-        const result = await ledgerApi(params);
-        return result as Record<string, unknown>;
-      };
       const loadPurchaseContext = async (): Promise<PurchaseContext> => {
         const nextContext = await fetchPurchaseContextJson(domainId);
         if (domainId && nextContext.synchronizerId !== domainId) {
@@ -415,6 +528,7 @@ export function useTrafficPurchase({
       matchesQuoteRound(gatedContext.openMiningRound.contractId);
       let purchaseContext = gatedContext;
       let tokenStandard: TokenStandardPurchaseContext | undefined;
+
       if (resolvedPath === "token-standard") {
         const receiverPartyId = pathStatus?.receiverPartyId;
         if (!receiverPartyId) {
@@ -422,17 +536,13 @@ export function useTrafficPurchase({
         }
         setPhase("Fetching Token Standard transfer context…");
         const inputHoldingCids = await selectInputAmuletCids(
-          ledger,
+          ledgerApi,
           primaryAccount.partyId,
           chargedCc ?? priced.cc,
         );
         const tcResponse = await fetch("/api/purchase/transfer-context", {
           method: "POST",
-          cache: "no-store",
-          headers: {
-            accept: "application/json",
-            "content-type": "application/json",
-          },
+          headers: { "content-type": "application/json" },
           body: JSON.stringify({
             senderPartyId: primaryAccount.partyId,
             receiverPartyId,
@@ -443,17 +553,22 @@ export function useTrafficPurchase({
             inputHoldingCids,
           }),
         });
-        const tcRaw = await readJsonBody(tcResponse);
-        if (!tcResponse.ok || !isJsonRecord(tcRaw) || tcRaw.ok !== true) {
-          throw new Error(extractApiError(tcRaw, "Transfer context failed"));
+        const tcBody = (await tcResponse.json()) as
+          | {
+              ok: true;
+              receiverPartyId: string;
+              transferFactory: TransferFactoryContext;
+              choiceArguments: TransferFactoryChoiceArguments;
+              ccAmount: number;
+            }
+          | { error?: string };
+        if (!tcResponse.ok || !("ok" in tcBody) || !tcBody.ok) {
+          throw new Error(
+            "error" in tcBody && tcBody.error
+              ? tcBody.error
+              : "Transfer context failed",
+          );
         }
-        const tcBody = tcRaw as {
-          ok: true;
-          receiverPartyId: string;
-          transferFactory: TransferFactoryContext;
-          choiceArguments: TransferFactoryChoiceArguments;
-          ccAmount: number;
-        };
         if (tcBody.ccAmount !== (chargedCc ?? priced.cc)) {
           throw new Error(QUOTE_ROUND_CHANGED);
         }
@@ -469,7 +584,7 @@ export function useTrafficPurchase({
         ctx: PurchaseContext,
         ts?: TokenStandardPurchaseContext,
       ) =>
-        buildTrafficPurchasePrepareExecute(ledger, {
+        buildTrafficPurchasePrepareExecute(ledgerApi, {
           path,
           context: ctx,
           tokenStandard: ts,
@@ -479,17 +594,18 @@ export function useTrafficPurchase({
           ccAmount: chargedCc ?? priced.cc,
         });
 
-      let ledgerOffsetBeforeSubmit = 0;
+      let beginExclusive = 0;
       try {
-        ledgerOffsetBeforeSubmit = await readLedgerEndOffset(ledgerApi);
+        beginExclusive = await reader.readLedgerEnd();
       } catch {
-        ledgerOffsetBeforeSubmit = 0;
+        beginExclusive = 0;
       }
 
       purchaseContext = await loadPurchaseContext();
       matchesQuoteRound(purchaseContext.openMiningRound.contractId);
       setBusy(true);
       setPhase("Waiting for wallet approval…");
+
       const builtParams =
         resolvedPath === "legacy"
           ? await buildParams("legacy", purchaseContext)
@@ -497,7 +613,6 @@ export function useTrafficPurchase({
       const commandIdForSubmit = builtParams.commandId ?? crypto.randomUUID();
       const primaryParams = { ...builtParams, commandId: commandIdForSubmit };
 
-      const session = purchaseSession();
       const confirmationRequest =
         resolvedPath === "token-standard"
           ? purchaseConfirmationFromPrepare(
@@ -507,132 +622,120 @@ export function useTrafficPurchase({
           : null;
       const pendingPathLabel =
         resolvedPath === "token-standard" ? " (Token Standard)" : " (legacy)";
-      const pendingRecord: PendingSubmission = {
-        commandId: commandIdForSubmit,
-        partyId: primaryAccount.partyId,
-        ...(status?.session?.userId ? { userId: status.session.userId } : {}),
-        beginExclusive: ledgerOffsetBeforeSubmit,
-        path: resolvedPath,
-        pathLabel: pendingPathLabel,
-        memberId,
-        requestedBytes: priced.bytes,
-        ccAmount: chargedCc ?? priced.cc,
-        confirmation: confirmationRequest,
-        executeBefore: executeBeforeFromPrepare(primaryParams),
-        createdAt: new Date().toISOString(),
-      };
-      releasePending(pendingRecord);
-      const submitOptions = {
-        timeoutMs: 60_000,
-        onApprovalUrl: (url: string) => setApprovalUrl(url),
-        confirmExecuted: confirmationRequest
-          ? (_commandId: string, signal: AbortSignal) =>
-              waitForPurchaseConfirmation(confirmationRequest, {
-                signal,
-                initialDelayMs: PURCHASE_CONFIRMATION_FALLBACK_DELAY_MS,
-              })
-          : undefined,
-        partyLayerSubmit: session?.partyLayerSubmit,
-        prepareExecuteAndWait: session?.prepareExecuteAndWait,
-        provider: (session?.provider as SubmitProvider | undefined) ?? null,
-      };
-      const stopSignatureWatch = subscribeWalletSignatureApproval(() => {
-        setPhase("Waiting for the submitted transaction…");
-      });
-      const outcome = await submitPrepareExecute(primaryParams, status, submitOptions).finally(
-        stopSignatureWatch,
+
+      if (confirmationRequest) {
+        pendingConfirmByCommandRef.current.set(commandIdForSubmit, confirmationRequest);
+      }
+      setPendingMetaByCommand((current) => ({
+        ...current,
+        [commandIdForSubmit]: {
+          memberId,
+          requestedBytes: priced.bytes,
+          pathLabel: pendingPathLabel,
+        },
+      }));
+
+      const submitPromise = flow.submitTransaction(
+        { signedTx: primaryParams },
+        { commandId: commandIdForSubmit, beginExclusive },
       );
 
-      const pathLabel = pendingPathLabel;
-      let succeeded = outcome.ok;
-      let reportedUpdateId = outcome.ok ? (outcome.updateId ?? null) : null;
-      if (!outcome.ok && outcome.safeToRetry) {
-        releasePending(null);
-      }
-      if (!outcome.ok && !outcome.safeToRetry) {
-        setPhase("Reading the ledger update…");
-        let found: string | null = null;
-        try {
-          found = await resolveSubmittedUpdateId(ledgerApi, {
-            partyId: primaryAccount.partyId,
-            userId: status?.session?.userId,
-            commandOrSubmissionIds: [outcome.commandId],
-            beginExclusive: ledgerOffsetBeforeSubmit,
-          });
-        } catch {
-          found = null;
-        }
-        if ((!found || !isLedgerUpdateId(found)) && confirmationRequest) {
-          try {
-            found = await waitForPurchaseConfirmation(confirmationRequest, {
-              signal: AbortSignal.timeout(4_000),
-              initialDelayMs: 0,
-            });
-          } catch {
-            found = null;
-          }
-        }
-        if (found && isLedgerUpdateId(found)) {
-          succeeded = true;
-          reportedUpdateId = found;
-          releasePending(null);
+      let fallbackConfirmedUpdateId: string | null = null;
+      let result: Awaited<typeof submitPromise> | null = null;
+
+      if (confirmationRequest) {
+        const fallbackAbort = new AbortController();
+        const fallbackPromise = waitForPurchaseConfirmation(confirmationRequest, {
+          signal: fallbackAbort.signal,
+          initialDelayMs: PURCHASE_CONFIRMATION_FALLBACK_DELAY_MS,
+        }).then(
+          (found) => ({ kind: "fallback" as const, updateId: found }),
+          () => ({ kind: "fallback-aborted" as const }),
+        );
+
+        const raced = await Promise.race([
+          submitPromise.then((record) => ({ kind: "submit" as const, record })),
+          fallbackPromise,
+        ]);
+
+        if (raced.kind === "fallback") {
+          fallbackConfirmedUpdateId = raced.updateId;
+          // Keep the hanging wallet promise from producing unhandled rejections.
+          void submitPromise.catch(() => undefined);
+        } else if (raced.kind === "submit") {
+          fallbackAbort.abort();
+          result = raced.record;
         } else {
-          setCommandId(outcome.commandId);
-          setOutcomeUnknown(true);
-          releasePending({
-            ...pendingRecord,
-            commandId: outcome.commandId,
-            pathLabel,
-          });
-          setPhase(
-            "Submission status is unknown. Check your wallet before retrying.",
-          );
-          return;
+          result = await submitPromise;
         }
+      } else {
+        result = await submitPromise;
       }
-      if (!succeeded) {
-        setSubmitError(outcome.ok ? "The purchase was not confirmed." : outcome.message);
+
+      if (fallbackConfirmedUpdateId) {
+        setUpdateId(fallbackConfirmedUpdateId);
+        setCommandId(commandIdForSubmit);
+        setPhase(`Submitted${pendingPathLabel}.`);
+        await refreshBalance();
+        onPurchased?.();
+        return;
+      }
+
+      if (!result) {
+        setSubmitError("The purchase was not confirmed.");
         setPhase(null);
         return;
       }
-      let ledgerUpdateId = reportedUpdateId;
-      if (needsLedgerUpdateLookup(reportedUpdateId)) {
+
+      if (result.status === "unknown") {
         setPhase("Reading the ledger update…");
-        ledgerUpdateId = await resolveSubmittedUpdateId(ledgerApi, {
-          partyId: primaryAccount.partyId,
-          userId: status?.session?.userId,
-          commandOrSubmissionIds: [reportedUpdateId, outcome.commandId].filter(
-            (id): id is string => typeof id === "string" && id.length > 0,
-          ),
-          beginExclusive: ledgerOffsetBeforeSubmit,
-          reportedUpdateId,
-        });
+        try {
+          result = await flow.reconcile(result.id);
+        } catch {
+          // Stay unknown if reconciliation fails.
+        }
       }
-      releasePending(null);
-      const ledgerId =
-        ledgerUpdateId && isLedgerUpdateId(ledgerUpdateId) ? ledgerUpdateId : null;
-      setUpdateId(ledgerId);
-      setCommandId(outcome.commandId);
-      setPhase(`Submitted${pathLabel}.`);
-      if (!ledgerId) {
-        const generation = receiptLookupRef.current + 1;
-        receiptLookupRef.current = generation;
-        void recoverLedgerUpdateId({
-          ledgerApi,
-          partyId: primaryAccount.partyId,
-          userId: status?.session?.userId,
-          commandId: outcome.commandId,
-          beginExclusive: ledgerOffsetBeforeSubmit,
-          confirmation: confirmationRequest,
-        }).then((found) => {
-          if (receiptLookupRef.current !== generation || !found) return;
-          setUpdateId(found);
-        });
+
+      if (result.status === "confirmed") {
+        handledConfirmedIdsRef.current.add(result.id);
+        const confirmedUpdateId =
+          result.updateId && isCantonUpdateId(result.updateId)
+            ? result.updateId
+            : null;
+        setUpdateId(confirmedUpdateId);
+        setCommandId(result.commandId ?? commandIdForSubmit);
+        setPhase(`Submitted${pendingPathLabel}.`);
+        await refreshBalance();
+        onPurchased?.();
+        return;
       }
-      await refreshBalance();
-      onPurchased?.();
+
+      if (result.status === "unknown") {
+        setCommandId(result.commandId ?? commandIdForSubmit);
+        setPhase(UNKNOWN_STATUS_MESSAGE);
+        return;
+      }
+
+      // Definite wallet rejection or pre-submit failure: safe to retry.
+      if (
+        result.error instanceof PopupBlockedError &&
+        typeof result.error.details?.url === "string"
+      ) {
+        setApprovalUrl(result.error.details.url);
+      }
+      setSubmitError(
+        result.error
+          ? messageForProviderError(result.error)
+          : "The purchase was not confirmed.",
+      );
+      setPhase(null);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Purchase failed";
+      const message =
+        error instanceof Error
+          ? error.message === QUOTE_ROUND_CHANGED
+            ? QUOTE_ROUND_CHANGED
+            : messageForProviderError(error)
+          : "Purchase failed";
       if (message === QUOTE_ROUND_CHANGED) onQuoteStale?.();
       setSubmitError(message);
       setPhase(null);
@@ -642,26 +745,24 @@ export function useTrafficPurchase({
     }
   }, [
     canPurchase,
+    chargedCc,
     context,
     domainId,
+    flow,
     ledgerApi,
     memberId,
-    chargedCc,
-    clearApprovalUrl,
-    onQuoteStale,
-    roundContractId,
     onPurchased,
+    onQuoteStale,
     pathStatus,
     previewCc,
-    purchaseSession,
     priced,
     primaryAccount,
     rates,
+    reader,
     refreshBalance,
-    releasePending,
     requiredCc,
     resolvedPath,
-    status,
+    roundContractId,
     totalCc,
   ]);
 
@@ -694,12 +795,12 @@ export function useTrafficPurchase({
     phase,
     updateId,
     commandId,
-    approvalUrl: approvalUrl ?? walletApprovalUrl,
+    approvalUrl,
     outcomeUnknown,
     pendingSubmission,
     recheckOutcome,
+    acknowledgeUnknown,
     clearOutcome,
-    dismissPendingOutcome,
     totalCc,
     balanceLoading,
     balanceError,

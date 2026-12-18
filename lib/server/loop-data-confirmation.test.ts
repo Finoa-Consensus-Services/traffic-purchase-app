@@ -130,19 +130,3 @@ test("Loop Data base URL follows the configured network", () => {
     "https://data.internal",
   );
 });
-
-test("Loop Data confirmation surfaces a clean error on HTML responses", async () => {
-  const fetcher = (async () =>
-    new Response("<!DOCTYPE html><html><body>502 Bad Gateway</body></html>", {
-      status: 200,
-      headers: { "content-type": "text/html" },
-    })) as typeof fetch;
-
-  await assert.rejects(
-    findLoopDataPurchaseUpdateId(expected, {
-      baseUrl: "https://data.example",
-      fetch: fetcher,
-    }),
-    /Loop Data returned non-JSON for party transactions\./,
-  );
-});

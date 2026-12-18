@@ -1,19 +1,21 @@
-import { RemoteAdapter, WalletConnectAdapter } from "@canton-network/dapp-sdk";
-import type { ProviderAdapter } from "@canton-network/core-wallet-discovery";
-import {
-  remotePresetsForNetwork,
-  type WalletPreset,
-} from "@/lib/dapp/remote-presets";
+import type { WalletAdapter } from "@partylayer/core";
+import { createRemoteWalletAdapter } from "@partylayer/sdk";
+import type { AppNetwork } from "@/lib/app-network";
+import { hasPreferencesConsent } from "@/lib/cookie-consent";
+import { ConsoleCip103Adapter } from "@/lib/dapp/console-cip103-adapter";
+import { readSavedWallets, walletUrlKey } from "@/lib/dapp/saved-wallets";
+
+export type WalletPreset = {
+  label: string;
+  dappApiUrl: string;
+  icon?: string;
+};
 
 function parsePresets(raw: string | undefined): WalletPreset[] {
-  if (!raw?.trim()) {
-    return [];
-  }
+  if (!raw?.trim()) return [];
   try {
     const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
+    if (!Array.isArray(parsed)) return [];
     return parsed.flatMap((entry) => {
       if (
         typeof entry === "object" &&
@@ -39,57 +41,88 @@ function gatewayUrlFromEnv(): string | undefined {
   return url || undefined;
 }
 
-function walletConnectProjectIdFromEnv(): string | undefined {
-  const id = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID?.trim();
-  return id || undefined;
+/** Deterministic PartyLayer wallet id for a remote CIP-0103 URL. */
+export function remoteWalletAdapterId(dappApiUrl: string): string {
+  const key = walletUrlKey(dappApiUrl) ?? dappApiUrl.trim();
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i += 1) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const slug = key
+    .replace(/^https?:\/\//i, "")
+    .replace(/[^a-z0-9]+/gi, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 24)
+    .toLowerCase();
+  return `remote:${slug || "wallet"}-${(hash >>> 0).toString(36)}`;
 }
 
-/** Additional CIP-0103 adapters registered at SDK init (remote URLs, optional WC). */
-export function buildAdditionalAdapters(appOrigin: string, devnet = false): ProviderAdapter[] {
-  const adapters: ProviderAdapter[] = [];
+/** Create a PartyLayer remote adapter scoped to the active Canton network for a custom CIP-0103 URL. */
+export function createSavedRemoteWalletAdapter(
+  label: string,
+  dappApiUrl: string,
+  icon?: string,
+  network: AppNetwork = "devnet",
+): WalletAdapter {
+  const name = label.trim() || "Remote wallet";
+  const url = dappApiUrl.trim();
+  return createRemoteWalletAdapter({
+    id: remoteWalletAdapterId(url),
+    name,
+    url,
+    ...(icon ? { icon } : {}),
+    networks: [network],
+  });
+}
+
+function tryRemoteAdapter(
+  label: string,
+  dappApiUrl: string,
+  icon?: string,
+  network: AppNetwork = "devnet",
+): WalletAdapter | null {
+  try {
+    return createSavedRemoteWalletAdapter(label, dappApiUrl, icon, network);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Additional adapters layered onto PartyLayer's built-in catalog:
+ * - Console Wallet native extension adapter (for GET_ACTIVE_CONTRACTS / LEDGER_AUTH)
+ * - Optional Wallet Gateway / env presets
+ * - Saved custom remote wallet URLs (only when Preferences storage consent is granted)
+ */
+export function buildAdditionalPartyLayerAdapters(
+  network: AppNetwork = "devnet",
+): WalletAdapter[] {
+  const adapters: WalletAdapter[] = [new ConsoleCip103Adapter()];
   const seen = new Set<string>();
 
+  const addRemote = (label: string, rawUrl: string, icon?: string) => {
+    const key = walletUrlKey(rawUrl);
+    if (!key || seen.has(key)) return;
+    const adapter = tryRemoteAdapter(label, rawUrl, icon, network);
+    if (!adapter) return;
+    seen.add(key);
+    adapters.push(adapter);
+  };
+
   const gateway = gatewayUrlFromEnv();
-  if (gateway && !seen.has(gateway)) {
-    seen.add(gateway);
-    adapters.push(
-      new RemoteAdapter({
-        name: "Wallet Gateway",
-        rpcUrl: gateway,
-        description: "Splice Wallet Gateway (CIP-0103 remote)",
-      }),
-    );
+  if (gateway) {
+    addRemote("Wallet Gateway", gateway);
   }
 
-  for (const preset of remotePresetsForNetwork(devnet, walletPresetsFromEnv())) {
-    const url = preset.dappApiUrl.trim();
-    if (!url || seen.has(url)) {
-      continue;
+  for (const preset of walletPresetsFromEnv()) {
+    addRemote(preset.label, preset.dappApiUrl, preset.icon);
+  }
+
+  if (typeof window !== "undefined" && hasPreferencesConsent()) {
+    for (const saved of readSavedWallets()) {
+      addRemote(saved.label, saved.dappApiUrl);
     }
-    seen.add(url);
-    adapters.push(
-      new RemoteAdapter({
-        name: preset.label,
-        rpcUrl: url,
-        icon: preset.icon,
-        description: "Configured remote wallet (CIP-0103 async)",
-      }),
-    );
-  }
-
-  const wcProjectId = walletConnectProjectIdFromEnv();
-  if (wcProjectId) {
-    adapters.push(
-      WalletConnectAdapter.create({
-        projectId: wcProjectId,
-        metadata: {
-          name: "Traffic purchase",
-          description: "Buy synchronizer traffic on Canton Network",
-          url: appOrigin,
-          icons: [],
-        },
-      }),
-    );
   }
 
   return adapters;

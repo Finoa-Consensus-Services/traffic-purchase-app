@@ -2,7 +2,6 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { OpenWalletLink } from "@/components/buy/OpenWalletLink";
 import {
   ghostButton,
   primaryButton,
@@ -10,10 +9,13 @@ import {
 } from "@/components/buy/button-classes";
 import { useSmoothDisclosure } from "@/components/buy/useSmoothDisclosure";
 import { useSmoothSize } from "@/components/buy/useSmoothSize";
-import { SDK_VERSION } from "@canton-network/dapp-sdk";
 import { useDappContext } from "@/components/DappProvider";
 import { useAmuletBalance } from "@/hooks/useAmuletBalance";
-import { LOCAL_PREVIEW_WALLET_ID, isWalletUrl, localPreviewWalletEnabled } from "@/lib/local-preview";
+import {
+  LOCAL_PREVIEW_WALLET_ID,
+  isWalletUrl,
+  localPreviewWalletEnabled,
+} from "@/lib/local-preview";
 
 const PartyLayerModal = dynamic(
   () => import("@/components/buy/PartyLayerModal").then((mod) => mod.PartyLayerModal),
@@ -51,33 +53,26 @@ export function WalletDialog({
     connection,
     primaryAccount,
     wallets,
-    approvalUrl,
     error,
     busy,
-    refreshWallets,
     connectWallet,
     disconnectWallet,
-    reconnectPartyLayer,
     registerRemoteWallet,
     removeSavedWallet,
-    partyLayerEnabled,
   } = useDappContext();
   const { totalCc, loading, error: balanceError, refresh } = useAmuletBalance();
   const [remoteLabel, setRemoteLabel] = useState("");
   const [remoteUrl, setRemoteUrl] = useState("");
   const [adding, setAdding] = useState(false);
-  const [switching, setSwitching] = useState(false);
   const [partyLayerOpen, setPartyLayerOpen] = useState(false);
   const ignoreNextDialogClose = useRef(false);
   const connected = connection?.isConnected === true;
-  const showChooser = !connected || switching;
   const wasConnected = useRef(connected);
 
   useEffect(() => {
     const loggedIn = connected && !wasConnected.current;
     wasConnected.current = connected;
     if (open && loggedIn) {
-      setSwitching(false);
       setPartyLayerOpen(false);
       onClose();
     }
@@ -102,16 +97,12 @@ export function WalletDialog({
   }, [dialogRef, open, partyLayerOpen, syncDialogSize, cancelDialogSize, reset]);
 
   useEffect(() => {
-    if (!open) {
-      setAdding(false);
-      return;
-    }
-    void refreshWallets();
-  }, [open, refreshWallets]);
+    if (!open) setAdding(false);
+  }, [open]);
 
   useEffect(() => {
-    if (!showChooser) closePanel();
-  }, [showChooser, closePanel]);
+    if (connected) closePanel();
+  }, [connected, closePanel]);
 
   const handleDialogClose = () => {
     if (ignoreNextDialogClose.current) {
@@ -122,54 +113,35 @@ export function WalletDialog({
   };
 
   const handleOpenPartyLayer = () => {
-    setSwitching(false);
-    // Closing the native dialog would end the connect flow. The page stays in
-    // that flow until PartyLayer itself closes, so Review does not show a
-    // stale connection error behind the picker.
+    // Closing the native dialog would end the connect flow. Stay in flow until
+    // PartyLayer's modal itself closes.
     ignoreNextDialogClose.current = true;
     cancelDialogSize();
     dialogRef.current?.close();
     reset();
-    const openPicker = () => setPartyLayerOpen(true);
-    if (connected || error) {
-      void disconnectWallet().finally(openPicker);
-      return;
-    }
-    openPicker();
+    setPartyLayerOpen(true);
   };
 
   const finishPartyLayerDialog = () => {
-    setSwitching(false);
     setPartyLayerOpen(false);
     onClose();
   };
 
-  const handleConnect = (providerId: string) => {
-    void connectWallet(providerId).then((result) => {
+  const handleConnect = (walletId: string) => {
+    void connectWallet(walletId).then((result) => {
       if (result.connected) {
-        setSwitching(false);
         onClose();
       }
     });
   };
 
-  const handleSwitchWallet = () => {
-    setSwitching(true);
-    void disconnectWallet();
-  };
-
-  const handleRemoveWallet = (providerId: string) => {
-    void removeSavedWallet(providerId);
-  };
-
-  const handleReconnectLoop = () => {
-    void reconnectPartyLayer("loop");
+  const handleRemoveWallet = (walletId: string) => {
+    void removeSavedWallet(walletId);
   };
 
   const handleAddWallet = () => {
     const url = remoteUrl.trim();
-    if (!url) return;
-    if (!isWalletUrl(url)) return;
+    if (!url || !isWalletUrl(url)) return;
     registerRemoteWallet(remoteLabel, url);
     setRemoteLabel("");
     setRemoteUrl("");
@@ -178,9 +150,9 @@ export function WalletDialog({
 
   const preview = localPreviewWalletEnabled();
   const showAddForm = wallets.length === 0 || adding;
+  const title = connected ? "Wallet" : "Connect wallet";
 
-  const title = showChooser ? "Connect wallet" : "Wallet";
-  const legacyChooser = (
+  const customChooser = (
     <>
       {preview ? (
         <button
@@ -191,13 +163,13 @@ export function WalletDialog({
         >
           <span className="grid min-w-0 text-left">
             <span>Local wallet</span>
-            <span className="truncate text-xs font-medium text-ink-muted">Preview only. Not a real wallet.</span>
+            <span className="truncate text-xs font-medium text-ink-muted">
+              Preview only. Not a real wallet.
+            </span>
           </span>
         </button>
       ) : null}
-      {wallets.length === 0 && !preview ? (
-        <p className="text-sm text-ink-muted">No saved wallets yet. Add one with its API URL.</p>
-      ) : wallets.length > 0 ? (
+      {wallets.length > 0 ? (
         <ul className="grid gap-2" aria-label="Saved wallets">
           {wallets.map((wallet) => (
             <li key={wallet.id} className="relative">
@@ -210,7 +182,9 @@ export function WalletDialog({
                 <span className="grid min-w-0 text-left">
                   <span className="truncate">{wallet.label}</span>
                   {wallet.detail ? (
-                    <span className="truncate text-xs font-medium text-ink-muted">{wallet.detail}</span>
+                    <span className="truncate text-xs font-medium text-ink-muted">
+                      {wallet.detail}
+                    </span>
                   ) : null}
                 </span>
               </button>
@@ -272,141 +246,114 @@ export function WalletDialog({
           </button>
         </div>
       ) : null}
-      <OpenWalletLink url={approvalUrl} />
     </>
   );
 
   return (
     <>
-      {partyLayerEnabled ? (
-        <PartyLayerModal
-          open={partyLayerOpen}
-          onClose={finishPartyLayerDialog}
-          onConnect={finishPartyLayerDialog}
-        />
-      ) : null}
+      <PartyLayerModal
+        open={partyLayerOpen}
+        onClose={finishPartyLayerDialog}
+        onConnect={finishPartyLayerDialog}
+      />
       <dialog
-      ref={dialogRef}
-      className="vt-dialog"
-      aria-labelledby="wallet-dialog-title"
-      onClose={handleDialogClose}
-    >
-      <div className="grid gap-5">
-        <h2 id="wallet-dialog-title" className="text-[1.8rem] leading-tight font-bold tracking-tight text-primary">
-          {title}
-        </h2>
-        <p className="text-sm text-ink-muted">
-          {showChooser ? "Connect your wallet." : "This wallet will approve the purchase."}
-        </p>
-        {!ready ? <p className="text-sm text-ink-muted">Starting wallet SDK…</p> : null}
-        {error ? <p className="text-sm text-danger">{error}</p> : null}
-        {connection?.isConnected && connection.isNetworkConnected === false ? (
-          <p className="text-sm text-danger">
-            Wallet is not connected to a Canton network ({connection.networkReason ?? "network unavailable"}).
+        ref={dialogRef}
+        className="vt-dialog"
+        aria-labelledby="wallet-dialog-title"
+        onClose={handleDialogClose}
+      >
+        <div className="grid gap-5">
+          <h2
+            id="wallet-dialog-title"
+            className="text-[1.8rem] leading-tight font-bold tracking-tight text-primary"
+          >
+            {title}
+          </h2>
+          <p className="text-sm text-ink-muted">
+            {connected ? "This wallet will approve the purchase." : "Connect your wallet."}
           </p>
-        ) : null}
-        {!showChooser && primaryAccount?.partyId ? (
-          <div className="grid gap-2 rounded-md border border-line bg-surface-sunken p-4">
-            <p className="font-mono text-sm break-all text-ink">{primaryAccount.partyId}</p>
-            <p className="text-sm text-ink-muted">
-              {loading
-                ? "Reading balance…"
-                : balanceError
-                  ? balanceError
-                  : totalCc !== null
-                    ? `${totalCc.toFixed(4)} CC unlocked`
-                    : "Balance unavailable"}
+          {!ready ? <p className="text-sm text-ink-muted">Starting wallet SDK…</p> : null}
+          {error ? <p className="text-sm text-danger">{error}</p> : null}
+          {connection?.isConnected && connection.isNetworkConnected === false ? (
+            <p className="text-sm text-danger">
+              Wallet is not connected to a Canton network (
+              {connection.networkReason ?? "network unavailable"}).
             </p>
-            {status?.provider ? (
+          ) : null}
+          {connected && primaryAccount?.partyId ? (
+            <div className="grid gap-2 rounded-md border border-line bg-surface-sunken p-4">
+              <p className="font-mono text-sm break-all text-ink">{primaryAccount.partyId}</p>
               <p className="text-sm text-ink-muted">
-                {status.provider.id} · dapp-sdk {SDK_VERSION}
+                {loading
+                  ? "Reading balance…"
+                  : balanceError
+                    ? balanceError
+                    : totalCc !== null
+                      ? `${totalCc.toFixed(4)} CC unlocked`
+                      : "Balance unavailable"}
               </p>
-            ) : null}
-          </div>
-        ) : null}
-        {showChooser ? (
-          <div className="grid gap-3">
-            {partyLayerEnabled ? (
-              <>
-                {error ? (
-                  <button
-                    type="button"
-                    className={secondaryButton}
-                    disabled={busy}
-                    onClick={() => void disconnectWallet()}
-                  >
-                    Disconnect
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className={primaryButton}
-                  disabled={busy || !ready}
-                  onClick={handleOpenPartyLayer}
-                >
-                  Connect Wallet
-                </button>
-                <details open={expanded}>
-                  <summary
-                    className="flex h-12 cursor-pointer list-none items-center justify-center rounded-full border border-white/12 bg-surface-elevated px-5 text-sm font-semibold tracking-tight text-ink transition-colors duration-150 hover:border-white/25 hover:bg-[#1e293b] [&::-webkit-details-marker]:hidden"
-                    onClick={toggle}
-                  >
-                    Other connection methods
-                  </summary>
-                  <div ref={disclosureBodyRef}>
-                    <div className="grid gap-3 pt-3">{legacyChooser}</div>
-                  </div>
-                </details>
-              </>
-            ) : (
-              legacyChooser
-            )}
-          </div>
-        ) : (
-          <div className="grid gap-3">
-            {balanceError && status?.provider?.id === "loop" ? (
+              {status?.provider ? (
+                <p className="text-sm text-ink-muted">{status.provider.id}</p>
+              ) : null}
+            </div>
+          ) : null}
+          {!connected ? (
+            <div className="grid gap-3">
               <button
                 type="button"
                 className={primaryButton}
-                disabled={busy}
-                onClick={handleReconnectLoop}
+                disabled={busy || !ready}
+                onClick={handleOpenPartyLayer}
               >
-                Reconnect Loop
+                Connect Wallet
               </button>
-            ) : null}
-            {balanceError ? (
+              <details open={expanded}>
+                <summary
+                  className="flex h-12 cursor-pointer list-none items-center justify-center rounded-full border border-white/12 bg-surface-elevated px-5 text-sm font-semibold tracking-tight text-ink transition-colors duration-150 hover:border-white/25 hover:bg-[#1e293b] [&::-webkit-details-marker]:hidden"
+                  onClick={toggle}
+                >
+                  Other connection methods
+                </summary>
+                <div ref={disclosureBodyRef}>
+                  <div className="grid gap-3 pt-3">{customChooser}</div>
+                </div>
+              </details>
+            </div>
+          ) : (
+            <div className="grid gap-3">
+              {balanceError ? (
+                <button
+                  type="button"
+                  className={primaryButton}
+                  disabled={busy || loading}
+                  onClick={() => void refresh()}
+                >
+                  Check balance
+                </button>
+              ) : null}
               <button
                 type="button"
-                className={status?.provider?.id === "loop" ? secondaryButton : primaryButton}
-                disabled={busy || loading}
-                onClick={() => void refresh()}
+                className={balanceError ? secondaryButton : primaryButton}
+                disabled={busy || !ready}
+                onClick={handleOpenPartyLayer}
               >
-                Check balance
+                Switch wallet
               </button>
-            ) : null}
-            <button
-              type="button"
-              className={primaryButton}
-              disabled={busy || !ready}
-              onClick={handleSwitchWallet}
-            >
-              Switch wallet
-            </button>
-            <button
-              type="button"
-              className={secondaryButton}
-              disabled={busy}
-              onClick={() => void disconnectWallet()}
-            >
-              Disconnect
-            </button>
-          </div>
-        )}
-        <button type="button" className={ghostButton} onClick={onClose}>
-          Close
-        </button>
-      </div>
-    </dialog>
+              <button
+                type="button"
+                className={secondaryButton}
+                disabled={busy}
+                onClick={() => void disconnectWallet()}
+              >
+                Disconnect
+              </button>
+            </div>
+          )}
+          <button type="button" className={ghostButton} onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </dialog>
     </>
   );
 }
