@@ -81,3 +81,14 @@ export function forgetSavedWallet(
   const next = readSavedWallets(storage).filter((wallet) => walletUrlKey(wallet.dappApiUrl) !== key);
   return writeSavedWallets(next, storage);
 }
+
+/** Remove all saved custom wallet URLs (e.g. when optional Preferences storage is revoked). */
+export function clearSavedWallets(storage: Storage | null = browserStorage()): boolean {
+  if (!storage) return false;
+  try {
+    storage.removeItem(SAVED_WALLETS_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}

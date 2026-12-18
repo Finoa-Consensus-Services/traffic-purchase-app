@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CookieSettingsButton } from "@/components/site/CookieConsent";
 
 const links = [
   ["Imprint", "/imprint"],
@@ -27,6 +28,9 @@ export function SiteFooter({ contained = false }: { contained?: boolean }) {
                 </Link>
               </li>
             ))}
+            <li>
+              <CookieSettingsButton />
+            </li>
           </ul>
         </nav>
       </div>

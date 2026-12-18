@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { errorCodes, providerErrors, rpcErrors } from "@canton-network/core-rpc-errors";
+import {
+  CapabilityNotSupportedError,
+  PopupBlockedError,
+  SessionExpiredError,
+  TransactionRejectedError,
+  UserRejectedError,
+} from "@partylayer/core";
+import { JSON_RPC_ERRORS, ProviderRpcError, RPC_ERRORS } from "@partylayer/provider";
 import {
   isLedgerReadTimeout,
   isUnsupportedWalletOperation,
@@ -11,43 +18,70 @@ import {
   sanitizeProviderErrorMessage,
 } from "./errors";
 
-test("messageForProviderError maps CIP-103 userRejectedRequest", () => {
-  const err = providerErrors.userRejectedRequest("User said no");
+test("messageForProviderError maps CIP-103 and PartyLayer user rejection", () => {
+  const rpcErr = new ProviderRpcError("User said no", RPC_ERRORS.USER_REJECTED);
   assert.equal(
-    messageForProviderError(err),
+    messageForProviderError(rpcErr),
     "You declined the request in your wallet.",
   );
-  assert.equal(rpcCodeFromProviderError(err), errorCodes.provider.userRejectedRequest);
+  assert.equal(rpcCodeFromProviderError(rpcErr), RPC_ERRORS.USER_REJECTED);
+
+  const plErr = new UserRejectedError("submitTransaction");
+  assert.equal(
+    messageForProviderError(plErr),
+    "You declined the request in your wallet.",
+  );
+  assert.equal(rpcCodeFromProviderError(plErr), RPC_ERRORS.USER_REJECTED);
 });
 
-test("messageForProviderError maps inactive contracts and standard CIP-103 / RPC codes", () => {
+test("messageForProviderError maps inactive contracts and standard CIP-103 / PartyLayer codes", () => {
   assert.match(
     messageForProviderError(new Error("LOCAL_VERDICT_INACTIVE_CONTRACTS: cid-1")),
     /archived contract/,
   );
   assert.equal(
-    messageForProviderError(providerErrors.unauthorized("denied")),
+    messageForProviderError(new ProviderRpcError("denied", RPC_ERRORS.UNAUTHORIZED)),
     "Not authorized. Connect your wallet and try again.",
   );
   assert.equal(
-    messageForProviderError(providerErrors.unsupportedMethod("nope")),
+    messageForProviderError(new ProviderRpcError("nope", RPC_ERRORS.UNSUPPORTED_METHOD)),
     "This wallet does not support that operation.",
   );
   assert.equal(
-    messageForProviderError(providerErrors.disconnected("gone")),
+    messageForProviderError(new CapabilityNotSupportedError("loop", "ledgerApi")),
+    "This wallet does not support that operation.",
+  );
+  assert.equal(
+    messageForProviderError(new ProviderRpcError("gone", RPC_ERRORS.DISCONNECTED)),
     "The wallet is disconnected.",
   );
   assert.equal(
-    messageForProviderError(providerErrors.chainDisconnected("off")),
+    messageForProviderError(new SessionExpiredError("s-1")),
+    "The wallet is disconnected.",
+  );
+  assert.equal(
+    messageForProviderError(new ProviderRpcError("off", RPC_ERRORS.CHAIN_DISCONNECTED)),
     "The wallet is not connected to this network.",
   );
   assert.equal(
-    messageForProviderError(rpcErrors.transactionRejected("bad tx")),
+    messageForProviderError(
+      new ProviderRpcError("bad tx", JSON_RPC_ERRORS.TRANSACTION_REJECTED),
+    ),
     "The transaction was rejected.",
   );
   assert.equal(
-    messageForProviderError(rpcErrors.resourceUnavailable("timeout")),
+    messageForProviderError(new TransactionRejectedError("bad tx")),
+    "The transaction was rejected.",
+  );
+  assert.equal(
+    messageForProviderError(
+      new ProviderRpcError("timeout", JSON_RPC_ERRORS.RESOURCE_UNAVAILABLE),
+    ),
     "The wallet event channel timed out. Try again.",
+  );
+  assert.match(
+    messageForProviderError(new PopupBlockedError("connect")),
+    /popup was blocked/i,
   );
   assert.equal(messageForProviderError("string-error"), "The wallet request failed.");
   assert.equal(messageForProviderError(null), "The wallet request failed.");
@@ -72,12 +106,18 @@ test("a ledgerApi timeout is not a stuck wallet session", () => {
 });
 
 test("isUnsupportedWalletOperation detects unsupportedMethod code and message keywords", () => {
-  const err = providerErrors.unsupportedMethod("prepareExecute not available");
+  const err = new ProviderRpcError(
+    "prepareExecute not available",
+    RPC_ERRORS.UNSUPPORTED_METHOD,
+  );
   assert.equal(isUnsupportedWalletOperation(err), true);
   assert.equal(isUnsupportedWalletOperation(new Error("Unknown choice on factory")), true);
   assert.equal(isUnsupportedWalletOperation(new Error("TransferFactory not registered")), true);
   assert.equal(isUnsupportedWalletOperation(new Error("Wallet does not support this")), true);
-  assert.equal(isUnsupportedWalletOperation(providerErrors.userRejectedRequest("no")), false);
+  assert.equal(
+    isUnsupportedWalletOperation(new ProviderRpcError("no", RPC_ERRORS.USER_REJECTED)),
+    false,
+  );
   assert.equal(isUnsupportedWalletOperation(null), false);
 });
 
@@ -112,6 +152,9 @@ test("provider diagnostics name each supported wallet", () => {
     ["nightly", "Nightly"],
     ["bron", "Bron"],
     ["vala", "Vala"],
+    ["cauri", "Cauri"],
+    ["walley", "Walley"],
+    ["supanova", "Supanova"],
   ] as const) {
     const diagnostic = providerFailureDiagnostic(
       walletId,

@@ -38,6 +38,8 @@ import {
   type QuoteRound,
 } from "@/lib/purchase/quote-validity";
 import { SiteFooter } from "@/components/site/SiteFooter";
+import { useCookieConsent } from "@/components/site/CookieConsent";
+import { COOKIE_CONSENT_EVENT, hasPreferencesConsent } from "@/lib/cookie-consent";
 import { Assembly, type AssemblyMode } from "@/components/buy/Assembly";
 import { useSmoothSize } from "@/components/buy/useSmoothSize";
 import { NetworkMenu } from "@/components/buy/NetworkMenu";
@@ -50,13 +52,16 @@ import { QuoteCountdown } from "@/components/buy/QuoteCountdown";
 import { SavedValidatorList } from "@/components/buy/SavedValidatorList";
 import { WalletDialog } from "@/components/buy/WalletDialog";
 import { lighthousePartyUrl, lighthouseTransactionUrl } from "@/lib/lighthouse";
-import { readBrowserPendingSubmission } from "@/lib/purchase/pending-submission";
-import { isLedgerUpdateId } from "@/lib/purchase/ledger-update-id";
+import { isCantonUpdateId } from "@partylayer/core";
 import { readBrowserBuyDraft, writeBrowserBuyDraft, type BuyDraft } from "@/lib/purchase/buy-draft";
 import { walletSwitchLeavesReceipt } from "@/lib/purchase/wallet-switch";
 import { uiErrorName } from "@/lib/ui-error-name";
-import { extractApiError, isJsonRecord, readJsonBody } from "@/lib/http-json";
 import { useDappContext } from "@/components/DappProvider";
+import { useAppHomeHref, useDisplayNetwork } from "@/components/AppNetworkProvider";
+import {
+  appNetworkLabel,
+  reviewFinalityNotice,
+} from "@/lib/app-network";
 import {
   forgetSavedValidator,
   readSavedValidators,
@@ -126,14 +131,13 @@ async function requestQuote(senderPartyId?: string): Promise<QuoteResponse> {
   if (senderPartyId) params.set("senderPartyId", senderPartyId);
   const response = await fetch(
     params.size > 0 ? `/api/quote?${params.toString()}` : "/api/quote",
-    {
-      cache: "no-store",
-      headers: { accept: "application/json" },
-    },
   );
-  const body = await readJsonBody(response);
+  const body: unknown = await response.json();
   if (!response.ok || !isQuoteResponse(body)) {
-    const message = extractApiError(body, "The network quote is unavailable.");
+    const message =
+      typeof body === "object" && body !== null && "error" in body && typeof body.error === "string"
+        ? body.error
+        : "The network quote is unavailable.";
     throw new Error(message === "fetch failed" ? "The network quote is unavailable." : message);
   }
   return body;
@@ -159,11 +163,15 @@ function railStepFor(step: Step): RailStep {
 
 const ADDRESS_BOOK_FULL = "Address book is full";
 const ADDRESS_BOOK_UNAVAILABLE = "Could not save to this browser";
+const ADDRESS_BOOK_CONSENT_REQUIRED =
+  "Optional Preferences storage is off. Enable it in Cookie settings to save validators.";
 
 export function BuyWizard() {
+  const appNetwork = useDisplayNetwork();
+  const homeHref = useAppHomeHref();
   const { primaryAccount: walletPrimaryAccount } = useDappContext();
+  const { preferencesAllowed, openSettings: openCookieSettings } = useCookieConsent();
   const { ref: windowRef } = useSmoothSize<HTMLDivElement>();
-  const [restoredPending] = useState(() => readBrowserPendingSubmission());
   const [restored] = useState<BuyDraft | null>(() => readBrowserBuyDraft());
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -173,20 +181,20 @@ export function BuyWizard() {
   const [lookupMessage, setLookupMessage] = useState("");
   const [members, setMembers] = useState<MemberTraffic[]>(restored?.members ?? []);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(restored?.selectedMemberId ?? null);
-  const [savedValidators, setSavedValidators] = useState<SavedValidator[]>(() => readSavedValidators());
+  const [savedValidators, setSavedValidators] = useState<SavedValidator[]>(() =>
+    hasPreferencesConsent() ? readSavedValidators() : [],
+  );
   const [saveLabel, setSaveLabel] = useState("");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
   const [proxy, setProxy] = useState(false);
-  const [step, setStep] = useState<Step>(
-    restoredPending ? "processing" : (restored?.step ?? "target"),
-  );
+  const [step, setStep] = useState<Step>(restored?.step ?? "target");
   const stepRef = useRef(step);
   useEffect(() => {
     stepRef.current = step;
   }, [step]);
   const [furthestRailIndex, setFurthestRailIndex] = useState(() =>
-    RAIL.indexOf(railStepFor(restoredPending ? "processing" : (restored?.step ?? "target"))),
+    RAIL.indexOf(railStepFor(restored?.step ?? "target")),
   );
   const [mode, setMode] = useState<AmountMode>(restored?.mode ?? "bytes");
   const [rawAmount, setRawAmount] = useState(restored?.rawAmount ?? "");
@@ -216,8 +224,6 @@ export function BuyWizard() {
         if (Number.isFinite(serverNow)) setServerOffsetMs(serverNow - Date.now());
         const minimum = purchaseMinBytes(body.rates.minTopupBytes);
         setQuote(body);
-        setQuoteError(null);
-        setQuoteRefreshError(null);
         setProxy(body.proxy);
         setDomainId((current) => current || (body.defaultDomainId ?? body.domainIds[0] ?? ""));
         setRequestedBytes((current) => current ?? minimum);
@@ -273,29 +279,21 @@ export function BuyWizard() {
     try {
       const response = await fetch("/api/lookup", {
         method: "POST",
-        cache: "no-store",
-        headers: {
-          accept: "application/json",
-          "content-type": "application/json",
-        },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify({ query: nextQuery, domainId }),
       });
-      const body = await readJsonBody(response);
-      if (
-        !response.ok ||
-        !isJsonRecord(body) ||
-        body.ok !== true ||
-        !Array.isArray(body.members)
-      ) {
-        throw new Error(extractApiError(body, "Lookup failed"));
+      const body = (await response.json()) as
+        | { ok: true; members: MemberTraffic[] }
+        | { error?: string };
+      if (!response.ok || !("ok" in body) || !body.ok) {
+        throw new Error("error" in body && body.error ? body.error : "Lookup failed");
       }
-      const foundMembers = body.members as MemberTraffic[];
-      setMembers(foundMembers);
-      setSelectedMemberId(foundMembers.length === 1 ? foundMembers[0].memberId : null);
+      setMembers(body.members);
+      setSelectedMemberId(body.members.length === 1 ? body.members[0].memberId : null);
       setLookupMessage(
-        foundMembers.length > 1
+        body.members.length > 1
           ? "This account is linked to more than one validator. Choose one."
-          : foundMembers.length === 1
+          : body.members.length === 1
             ? "One validator found."
             : "No validator found.",
       );
@@ -376,21 +374,18 @@ export function BuyWizard() {
       try {
         const response = await fetch("/api/lookup", {
           method: "POST",
-          cache: "no-store",
-          headers: {
-            accept: "application/json",
-            "content-type": "application/json",
-          },
+          headers: { "content-type": "application/json" },
           body: JSON.stringify({ query: baseline.memberId, domainId }),
         });
         if (cancelled) return;
         if (response.ok) {
-          const body = await readJsonBody(response);
-          if (isJsonRecord(body) && body.ok === true && Array.isArray(body.members)) {
-            const membersList = body.members as MemberTraffic[];
+          const body = (await response.json()) as
+            | { ok: true; members: MemberTraffic[] }
+            | { ok?: false };
+          if ("ok" in body && body.ok) {
             const member =
-              membersList.find((row) => row.memberId === baseline.memberId) ??
-              membersList[0];
+              body.members.find((row) => row.memberId === baseline.memberId) ??
+              body.members[0];
             if (member) {
               const confirmed = member.totalLimit >= baseline.limit + baseline.bought;
               if (confirmed || Date.now() >= deadline) {
@@ -431,11 +426,15 @@ export function BuyWizard() {
     setRoundBlocked(true);
   }, []);
 
+  const selectedMember =
+    members.find((member) => member.memberId === selectedMemberId) ?? null;
+
   const purchase = useTrafficPurchase({
     domainId,
     memberId: selectedMemberId,
     rates: quote?.rates ?? null,
     bytes: requestedBytes != null ? String(requestedBytes) : "",
+    baselineTotalLimit: selectedMember?.totalLimit ?? null,
     roundContractId,
     onQuoteStale: handleQuoteStale,
   });
@@ -489,16 +488,8 @@ export function BuyWizard() {
       // clears a purchase that has not been confirmed yet.
       if (stepRef.current !== "complete") purchase.clearOutcome();
     }
-    const minimum = purchaseMinBytes(body.rates.minTopupBytes);
     setQuote(body);
-    setQuoteError(null);
     setQuoteRefreshError(null);
-    setProxy(body.proxy);
-    setDomainId((current) => current || (body.defaultDomainId ?? body.domainIds[0] ?? ""));
-    setRequestedBytes((current) => current ?? minimum);
-    setRawAmount((current) =>
-      current ? current : formatGroupedAmount(String(minimum)),
-    );
     return { ccChanged, submittable };
   }, [purchase]);
   const commitQuoteRef = useRef(commitQuote);
@@ -540,7 +531,7 @@ export function BuyWizard() {
   };
 
   useEffect(() => {
-    if (purchase.busy) {
+    if (purchase.busy || purchase.outcomeUnknown) {
       setStep("processing");
       return;
     }
@@ -551,7 +542,7 @@ export function BuyWizard() {
     }
     if (purchase.submitError) setStep("rejected");
     else if (purchase.phase?.startsWith("Submitted")) setStep("complete");
-  }, [purchase.busy, purchase.phase, purchase.submitError, step]);
+  }, [purchase.busy, purchase.outcomeUnknown, purchase.phase, purchase.submitError, step]);
 
   const quoteIdentity = quote ? quoteIdentityOf(quote) : "";
   const quoteState = clock?.state ?? null;
@@ -672,8 +663,7 @@ export function BuyWizard() {
   );
 
   const canNavigateToRailStep = (item: RailStep) => {
-    if (purchase.busy) return false;
-    if (step === "processing" && !purchase.outcomeUnknown) return false;
+    if (step === "processing" || purchase.busy) return false;
     if (step === "complete") return item === "complete";
     const index = RAIL.indexOf(item);
     if (index > furthestRailIndex || item === "complete") return false;
@@ -687,9 +677,6 @@ export function BuyWizard() {
   const navigateToRailStep = (item: RailStep) => {
     if (!canNavigateToRailStep(item)) return;
     if (step === "rejected") purchase.clearOutcome();
-    if (step === "processing" && purchase.outcomeUnknown) {
-      purchase.dismissPendingOutcome();
-    }
     setStep(item);
   };
 
@@ -779,8 +766,21 @@ export function BuyWizard() {
     void purchase.onPurchase();
   }, [checkingPrice, priceAssertion, purchase]);
   function refreshSavedValidators() {
-    setSavedValidators(readSavedValidators());
+    setSavedValidators(hasPreferencesConsent() ? readSavedValidators() : []);
   }
+
+  useEffect(() => {
+    const onConsentChange = () => {
+      if (hasPreferencesConsent()) {
+        setSavedValidators(readSavedValidators());
+        setSaveError((current) => (current === ADDRESS_BOOK_CONSENT_REQUIRED ? null : current));
+        return;
+      }
+      setSavedValidators([]);
+    };
+    window.addEventListener(COOKIE_CONSENT_EVENT, onConsentChange);
+    return () => window.removeEventListener(COOKIE_CONSENT_EVENT, onConsentChange);
+  }, []);
 
   function addressBookError(label: string, memberId: string) {
     return savedValidatorsWouldFit(readSavedValidators(), label, memberId)
@@ -790,6 +790,10 @@ export function BuyWizard() {
 
   function handleSaveSelected() {
     if (!selected) return;
+    if (!preferencesAllowed) {
+      setSaveError(ADDRESS_BOOK_CONSENT_REQUIRED);
+      return;
+    }
     if (!saveValidator(saveLabel, selected.memberId)) {
       setSaveError(addressBookError(saveLabel, selected.memberId));
       return;
@@ -799,6 +803,7 @@ export function BuyWizard() {
   }
 
   function handleRenameSaved(memberId: string, label: string) {
+    if (!preferencesAllowed) return ADDRESS_BOOK_CONSENT_REQUIRED;
     if (!renameSavedValidator(memberId, label)) return addressBookError(label, memberId);
     refreshSavedValidators();
     return null;
@@ -836,7 +841,7 @@ export function BuyWizard() {
       </a>
       <header className="sticky top-[calc(var(--banner-h,0px)+1rem)] z-30 mx-auto flex w-full max-w-2xl items-center justify-between gap-3 rounded-full border border-white/[0.1] bg-surface/85 py-2.5 pr-2.5 pl-5 bar-shadow backdrop-blur-md">
         <a
-          href="https://devnet.trafficpurchase.cc/"
+          href={homeHref}
           aria-label="Back to home"
           className="group inline-flex h-12 shrink-0 items-center gap-2 rounded-full font-semibold tracking-tight text-ink no-underline transition-colors duration-150 hover:text-accent-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-light"
         >
@@ -861,7 +866,7 @@ export function BuyWizard() {
             }
             title={
               connected && partyId
-                ? `Switch wallet, ${partyId}`
+                ? `Switch wallet — ${partyId}`
                 : undefined
             }
             onClick={() => setWalletOpen(true)}
@@ -879,7 +884,6 @@ export function BuyWizard() {
             ) : (
               <span className="truncate">Connect wallet</span>
             )}
-            <span aria-hidden="true" className="shrink-0 text-xs opacity-75">⌄</span>
           </button>
         </div>
       </header>
@@ -963,6 +967,10 @@ export function BuyWizard() {
               <h2 className="text-[clamp(1.8rem,3vw,2.3rem)] leading-tight font-bold tracking-tight text-primary">
                 Validator
               </h2>
+              <p className="text-sm text-ink-muted">
+                Choose the validator that receives traffic. Your connected wallet signs and submits from
+                its own participant, which is usually a different validator.
+              </p>
               {networks.length > 1 ? (
                 <div className="grid gap-2">
                   <p className="text-sm font-semibold">Network</p>
@@ -1053,7 +1061,9 @@ export function BuyWizard() {
                             </div>
                           </div>
                           {member.availableBytes === 0 ? (
-                            <p className="text-sm text-ink-muted">This validator has no traffic left to submit.</p>
+                            <p className="text-sm text-ink-muted">
+                              No traffic is available on this validator. Continue to purchase more.
+                            </p>
                           ) : null}
                           {savedEntry ? (
                             <p className="text-sm text-ink-muted">Saved as {savedEntry.label}</p>
@@ -1087,7 +1097,20 @@ export function BuyWizard() {
                                   Save
                                 </button>
                               </div>
-                              {saveError ? <p className="text-sm text-ink-muted">{saveError}</p> : null}
+                              {saveError ? (
+                                <p className="text-sm text-ink-muted">
+                                  {saveError}{" "}
+                                  {saveError === ADDRESS_BOOK_CONSENT_REQUIRED ? (
+                                    <button
+                                      type="button"
+                                      className="cursor-pointer font-semibold text-accent-light underline underline-offset-4 hover:text-ink"
+                                      onClick={openCookieSettings}
+                                    >
+                                      Cookie settings
+                                    </button>
+                                  ) : null}
+                                </p>
+                              ) : null}
                             </div>
                           )}
                         </div>
@@ -1099,7 +1122,7 @@ export function BuyWizard() {
               <button
                 className={primaryButton}
                 type="button"
-                disabled={lookingUp || !selected || !quote || selected.availableBytes === 0}
+                disabled={lookingUp || !selected || !quote}
                 onClick={() => setStep("quote")}
               >
                 Continue
@@ -1314,7 +1337,7 @@ export function BuyWizard() {
                   <div className="grid min-w-0 gap-0.5">
                     <p className="text-sm text-ink-muted">From wallet</p>
                     <p className="truncate font-mono text-sm font-semibold tracking-tight text-primary" title={partyId}>
-                      {partyId ? shortParty(partyId) : "n/a"}
+                      {partyId ? shortParty(partyId) : "—"}
                     </p>
                   </div>
                   <span aria-hidden="true" className="inline-flex size-7 items-center justify-center rounded-full border border-white/10 bg-surface-elevated text-sm leading-none text-accent-light">→</span>
@@ -1324,6 +1347,22 @@ export function BuyWizard() {
                       {validatorName(selected.memberId)}
                     </p>
                   </div>
+                </div>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-white/[0.08] pt-3 text-sm">
+                  <span className="text-ink-muted">Network</span>
+                  <span className="flex min-w-0 flex-wrap items-baseline justify-end gap-x-2">
+                    <span className="font-semibold text-primary">
+                      {appNetworkLabel(appNetwork)}
+                    </span>
+                    {domainId ? (
+                      <span
+                        className="max-w-[16rem] truncate font-mono text-xs text-ink-muted"
+                        title={domainId}
+                      >
+                        {domainId}
+                      </span>
+                    ) : null}
+                  </span>
                 </div>
               </section>
               <p className="flex flex-wrap items-center gap-1.5 text-sm text-ink-muted">
@@ -1342,7 +1381,15 @@ export function BuyWizard() {
                 onRetry={() => void handleRetryQuote()}
               />
               {priceError ? <p className="text-sm text-danger">{priceError}</p> : null}
-              <p className="text-sm text-ink">CC spent on traffic does not come back. The traffic stays with that validator.</p>
+              <p
+                className={
+                  appNetwork === "mainnet"
+                    ? "rounded-md border border-warning/35 bg-warning/10 p-3.5 text-sm font-medium text-ink"
+                    : "text-sm text-ink"
+                }
+              >
+                {reviewFinalityNotice(appNetwork)}
+              </p>
               <PathMenu value={purchase.pathMode} onChange={purchase.setPathMode} />
               {purchase.pathStatus && purchase.pathStatus.path !== "token-standard" ? (
                 partyId ? (
@@ -1404,7 +1451,16 @@ export function BuyWizard() {
                   onChange={(event) => setAgreed(event.target.checked)}
                 />
                 <span>
-                  I agree to the <Link href="/terms" className="font-semibold text-accent-light underline underline-offset-2 transition-colors hover:text-primary">Terms</Link>.
+                  I agree to the{" "}
+                  <Link
+                    href="/terms"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-accent-light underline underline-offset-2 transition-colors hover:text-primary"
+                  >
+                    Terms
+                  </Link>
+                  .
                 </span>
               </label>
               <label className="flex cursor-pointer items-start gap-2.5 text-sm text-ink">
@@ -1471,11 +1527,18 @@ export function BuyWizard() {
                     }
                     mono
                   />
-                  <ReviewRow label="Validator" value={purchase.pendingSubmission.memberId} mono />
-                  <ReviewRow
-                    label="Traffic"
-                    value={formatBytes(purchase.pendingSubmission.requestedBytes)}
-                  />
+                  {purchase.pendingSubmission.memberId ? (
+                    <ReviewRow label="Validator" value={purchase.pendingSubmission.memberId} mono />
+                  ) : null}
+                  {purchase.pendingSubmission.requestedBytes ? (
+                    <ReviewRow
+                      label="Traffic"
+                      value={formatBytes(purchase.pendingSubmission.requestedBytes)}
+                    />
+                  ) : null}
+                  {!purchase.pendingSubmission.memberId && purchase.pendingSubmission.commandId ? (
+                    <ReviewRow label="Command ID" value={purchase.pendingSubmission.commandId} mono />
+                  ) : null}
                 </dl>
               ) : null}
               {purchase.outcomeUnknown ? (
@@ -1491,11 +1554,11 @@ export function BuyWizard() {
                   <button
                     className={secondaryButton}
                     type="button"
-                    disabled={purchase.busy}
                     onClick={() => {
-                      purchase.dismissPendingOutcome();
+                      purchase.startOverAfterUnknown();
                       setAgreed(false);
                       setJurisdictionConfirmed(false);
+                      setFurthestRailIndex(0);
                       setStep("target");
                     }}
                   >
@@ -1574,20 +1637,26 @@ export function BuyWizard() {
                 <ReviewRow
                   label="Update ID"
                   value={
-                    purchase.updateId && isLedgerUpdateId(purchase.updateId) ? (
+                    purchase.updateId && isCantonUpdateId(purchase.updateId) ? (
                       purchase.updateId
-                    ) : (
+                    ) : purchase.updateIdLookupPending ? (
                       <span className="cc-pending inline-block">Finding the transaction…</span>
+                    ) : partyId && quote ? (
+                      "View wallet on Lighthouse"
+                    ) : (
+                      "Confirmed"
                     )
                   }
                   href={
                     purchase.updateId &&
                     quote &&
-                    isLedgerUpdateId(purchase.updateId)
+                    isCantonUpdateId(purchase.updateId)
                       ? lighthouseTransactionUrl(purchase.updateId, quote.scanBaseUrl)
-                      : undefined
+                      : !purchase.updateIdLookupPending && partyId && quote
+                        ? lighthousePartyUrl(partyId, quote.scanBaseUrl)
+                        : undefined
                   }
-                  mono
+                  mono={Boolean(purchase.updateId && isCantonUpdateId(purchase.updateId))}
                 />
               </dl>
               <button

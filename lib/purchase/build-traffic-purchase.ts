@@ -1,4 +1,4 @@
-import type { PrepareExecuteParams } from "@canton-network/dapp-sdk";
+import type { PrepareExecuteParams } from "@/lib/purchase/types";
 import {
   buildBuyMemberTrafficPrepareExecute,
   type LedgerApiFn,

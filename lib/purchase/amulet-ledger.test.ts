@@ -396,3 +396,35 @@ test("listLegacyInputAmuletHoldings prefers template rows and assertInputAmuletC
     /no longer active/,
   );
 });
+
+test("listAmuletHoldings unwraps CIP-0103 string response envelopes via parseLedgerApiResponse and readLedgerOffset", async () => {
+  const ledgerApi = async (params: { resource: string }) => {
+    if (params.resource === "/v2/state/ledger-end") {
+      return { response: JSON.stringify({ offset: 321 }) };
+    }
+    return {
+      response: JSON.stringify({
+        activeContracts: [
+          {
+            createdEvent: {
+              contractId: "cid-enveloped",
+              interfaceViews: [
+                {
+                  interfaceId: HOLDING_INTERFACE_ID,
+                  viewValue: {
+                    instrumentId: { admin: "dso", id: "Amulet" },
+                    amount: "42.5",
+                    lock: null,
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    };
+  };
+
+  const holdings = await listAmuletHoldings(ledgerApi, "alice::1220");
+  assert.deepEqual(holdings, [{ contractId: "cid-enveloped", amountCc: 42.5 }]);
+});

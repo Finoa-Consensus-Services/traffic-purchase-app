@@ -56,6 +56,16 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ### Traffic purchase identity
 
+- The validator the user selects in step 1 is the **traffic beneficiary** (the
+  `member-id` in the purchase memo). It is not required to be the validator that
+  signs or submits the transaction. The connected wallet’s party submits from its
+  own participant, which is usually a different validator. Never block or warn on
+  purchase flow grounds that assume the selected validator must “submit” or must
+  have spare traffic to submit; zero **available** bytes on the target validator is
+  a normal reason to buy. Copy, tests, and product logic must keep **target
+  validator** (who receives traffic) separate from **wallet participant** (who
+  pays and submits).
+
 - The Token Standard receiver is the reserved party compiled into Splice,
   `splice_traffic-manager::1220…abcd`
   (`RESERVED_TRAFFIC_PURCHASE_RECEIVER_PARTY_ID`). DevNet and MainNet use that same

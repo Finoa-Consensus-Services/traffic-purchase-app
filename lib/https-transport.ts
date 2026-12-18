@@ -2,6 +2,8 @@
 export const HSTS_VALUE = "max-age=86400";
 
 const HTTPS_HOSTS = new Set([
+  "trafficpurchase.cc",
+  "app.trafficpurchase.cc",
   "devnet.trafficpurchase.cc",
   "app-devnet.trafficpurchase.cc",
   "testnet.trafficpurchase.cc",

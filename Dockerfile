@@ -1,6 +1,7 @@
 FROM node:25-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY vendor ./vendor
 COPY .githooks ./.githooks
 RUN npm ci
 

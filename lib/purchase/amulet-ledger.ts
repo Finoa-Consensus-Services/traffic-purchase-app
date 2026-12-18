@@ -1,5 +1,5 @@
-import type { LedgerApiParams } from "@canton-network/dapp-sdk";
-import { ledgerOffset, unwrapLedgerPayload } from "@/lib/dapp/ledger-response";
+import type { LedgerApiParams } from "@partylayer/core";
+import { parseLedgerApiResponse, readLedgerOffset } from "@partylayer/sdk";
 import { isRecord, readNumber } from "@/lib/json-guards";
 
 /** Parse Canton Coin / decimal string amounts from ledger or Scan payloads. */
@@ -7,9 +7,7 @@ export function readCoin(value: unknown): number {
   return readNumber(value) ?? 0;
 }
 
-export type LedgerApiFn = (
-  params: LedgerApiParams,
-) => Promise<Record<string, unknown>>;
+export type LedgerApiFn = (params: LedgerApiParams) => Promise<unknown>;
 
 export type AmuletHolding = {
   contractId: string;
@@ -157,7 +155,7 @@ export function amuletAmountFromContract(entry: unknown): number {
 }
 
 function flattenAcsRows(body: unknown): unknown[] {
-  const payload = unwrapLedgerPayload(body);
+  const payload = parseLedgerApiResponse(body);
   if (Array.isArray(payload)) {
     return payload;
   }
@@ -211,7 +209,7 @@ function parseSpendableAmuletRow(row: unknown): AmuletHolding | null {
 }
 
 async function ledgerEndOffset(ledgerApi: LedgerApiFn): Promise<number> {
-  return ledgerOffset(
+  return readLedgerOffset(
     await ledgerApi({
       requestMethod: "get",
       resource: "/v2/state/ledger-end",
@@ -395,13 +393,14 @@ async function listAmuletHoldingsFromBodies(
   let lastError: unknown = null;
   let lastCurrentFormatError: unknown = null;
   for (const body of bodies) {
-    let response: unknown;
+    let rows: unknown[];
     try {
-      response = await ledgerApi({
+      const response = await ledgerApi({
         requestMethod: "post",
         resource: "/v2/state/active-contracts",
         body: body as Record<string, unknown>,
       });
+      rows = flattenAcsRows(response);
       successfulResponses += 1;
     } catch (error) {
       lastError = error;
@@ -411,7 +410,7 @@ async function listAmuletHoldingsFromBodies(
       continue;
     }
     const byCid = new Map<string, AmuletHolding>();
-    for (const row of flattenAcsRows(response)) {
+    for (const row of rows) {
       const parsed = parseSpendableAmuletRow(row);
       if (parsed) {
         byCid.set(parsed.contractId, parsed);

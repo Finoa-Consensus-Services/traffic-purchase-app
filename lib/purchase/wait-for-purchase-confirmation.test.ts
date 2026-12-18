@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   purchaseConfirmationFromPrepare,
-  recoverLedgerUpdateId,
   waitForPurchaseConfirmation,
   type PurchaseConfirmationRequest,
 } from "@/lib/purchase/wait-for-purchase-confirmation";
@@ -44,6 +43,37 @@ test("purchaseConfirmationFromPrepare reads the submitted transfer", () => {
   assert.equal(purchaseConfirmationFromPrepare({ commands: [] }, expected.submittedAfter), null);
 });
 
+test("purchaseConfirmationFromPrepare reads a legacy AmuletRules_BuyMemberTraffic command", () => {
+  assert.deepEqual(
+    purchaseConfirmationFromPrepare(
+      {
+        synchronizerId: "global-domain::1220",
+        commands: [
+          {
+            ExerciseCommand: {
+              choice: "AmuletRules_BuyMemberTraffic",
+              choiceArgument: {
+                provider: "alice::1220",
+                memberId: "PAR::member::1220",
+                trafficAmount: 1_000_000,
+              },
+            },
+          },
+        ],
+      },
+      expected.submittedAfter,
+    ),
+    {
+      kind: "legacy",
+      senderPartyId: "alice::1220",
+      memberId: "PAR::member::1220",
+      synchronizerId: "global-domain::1220",
+      trafficBytes: 1_000_000,
+      submittedAfter: expected.submittedAfter,
+    },
+  );
+});
+
 test("waitForPurchaseConfirmation returns a confirmed ledger update", async () => {
   const updateId =
     "12201dfe7a8ee46330cd355818379864691f93bab3ca6e3957d410863b0ea8bb147f";
@@ -63,22 +93,28 @@ test("waitForPurchaseConfirmation returns a confirmed ledger update", async () =
   );
 });
 
-test("recoverLedgerUpdateId uses the transfer lookup when the wallet omits the update id", async () => {
+test("waitForPurchaseConfirmation ignores non-Canton update IDs until a real 1220 update arrives", async () => {
   const updateId =
     "12201dfe7a8ee46330cd355818379864691f93bab3ca6e3957d410863b0ea8bb147f";
-  const fetcher = (async () =>
-    new Response(JSON.stringify({ ok: true, updateId }), { status: 200 })) as typeof fetch;
+  let calls = 0;
+  const controller = new AbortController();
+  const fetcher = (async () => {
+    calls += 1;
+    if (calls === 1) {
+      return new Response(JSON.stringify({ ok: true, updateId: "not-a-canton-id" }), {
+        status: 200,
+      });
+    }
+    return new Response(JSON.stringify({ ok: true, updateId }), { status: 200 });
+  }) as typeof fetch;
+
   assert.equal(
-    await recoverLedgerUpdateId({
-      ledgerApi: async () => {
-        throw new Error("completions unavailable");
-      },
-      partyId: expected.senderPartyId,
-      commandId: "cmd-1",
-      beginExclusive: 0,
-      confirmation: expected,
+    await waitForPurchaseConfirmation(expected, {
       fetch: fetcher,
+      signal: controller.signal,
+      delayMs: 1,
     }),
     updateId,
   );
+  assert.equal(calls, 2);
 });

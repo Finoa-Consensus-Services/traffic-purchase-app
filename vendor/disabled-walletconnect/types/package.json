@@ -1,0 +1,16 @@
+{
+  "name": "@walletconnect/types",
+  "version": "2.26.0-disabled.0",
+  "description": "Local Apache-2.0 no-op stub: WalletConnect is excluded from v1.0.",
+  "license": "Apache-2.0",
+  "main": "./index.js",
+  "module": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "require": "./index.js"
+    }
+  }
+}

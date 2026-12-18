@@ -1,10 +1,16 @@
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { Geist_Mono, Inter } from "next/font/google";
+import { headers } from "next/headers";
 import { connection } from "next/server";
 import { ClientProviders } from "@/components/ClientProviders";
 import { DevnetBanner } from "@/components/site/DevnetBanner";
-import { devnetBannerEnabled } from "@/lib/devnet-banner";
+import {
+  appHomeHrefForDeployment,
+  appNetworkFromEnv,
+  displayNetworkFromEnv,
+} from "@/lib/app-network";
+import { testBannerNetwork } from "@/lib/devnet-banner";
 import "./globals.css";
 
 const inter = Inter({
@@ -38,24 +44,31 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // Read env on the request. A build-time read freezes the banner and origin.
+  // Read env on the request. A build-time read freezes the banner, network, and origin.
   await connection();
-  const showDevnetBanner = devnetBannerEnabled({
+  const h = await headers();
+  const requestHost = h.get("x-forwarded-host") ?? h.get("host");
+  const runtimeEnv = {
     APP_NETWORK: process.env["APP_NETWORK"],
     NEXT_PUBLIC_APP_ORIGIN: process.env["NEXT_PUBLIC_APP_ORIGIN"],
-  });
+  };
+  const appNetwork = appNetworkFromEnv(runtimeEnv);
+  const displayNetwork = displayNetworkFromEnv(runtimeEnv, requestHost);
+  const homeHref = appHomeHrefForDeployment(displayNetwork, runtimeEnv, requestHost);
+  const bannerNetwork = testBannerNetwork(runtimeEnv, requestHost);
   return (
     <html
       lang="en-GB"
       className={`${inter.variable} ${geistMono.variable}`}
-      style={showDevnetBanner ? ({ "--banner-h": "2.75rem" } as CSSProperties) : undefined}
+      style={bannerNetwork ? ({ "--banner-h": "2.75rem" } as CSSProperties) : undefined}
     >
       <body className="bg-canvas font-sans text-ink">
-        {showDevnetBanner ? <DevnetBanner /> : null}
+        {bannerNetwork ? <DevnetBanner network={bannerNetwork} /> : null}
         <ClientProviders
           appOrigin={configuredAppOrigin()}
-          devnet={showDevnetBanner}
-          walletConnectProjectId={process.env["NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID"]?.trim() || undefined}
+          appNetwork={appNetwork}
+          displayNetwork={displayNetwork}
+          homeHref={homeHref}
         >
           {children}
         </ClientProviders>

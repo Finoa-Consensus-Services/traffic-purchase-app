@@ -1,19 +1,45 @@
 const APP_HOSTS = new Set([
+  "app.trafficpurchase.cc",
   "app-devnet.trafficpurchase.cc",
   "app-testnet.trafficpurchase.cc",
 ]);
 
 const MARKETING_APP: Record<string, string> = {
+  "trafficpurchase.cc": "https://app.trafficpurchase.cc/",
   "devnet.trafficpurchase.cc": "https://app-devnet.trafficpurchase.cc/",
   "testnet.trafficpurchase.cc": "https://app-testnet.trafficpurchase.cc/",
 };
 
-function hostnameFromHeader(value: string | null): string {
-  return value?.split(",")[0]?.trim().toLowerCase().replace(/:\d+$/, "") ?? "";
+const TESTNET_PREVIEW_HOSTS = new Set([
+  "testnet.trafficpurchase.cc",
+  "app-testnet.trafficpurchase.cc",
+  "testnet-app.trafficpurchase.cc",
+]);
+
+function hostnameFromHeader(value: string | null | undefined): string {
+  if (!value) return "";
+  const first = value.split(",")[0]?.trim().toLowerCase() ?? "";
+  if (!first) return "";
+  if (first.includes("://")) {
+    try {
+      return new URL(first).hostname.toLowerCase();
+    } catch {
+      return "";
+    }
+  }
+  return first.replace(/:\d+$/, "");
 }
 
 export function isAppHost(host: string | null): boolean {
   return APP_HOSTS.has(hostnameFromHeader(host));
+}
+
+/**
+ * True for the TestNet staging hosts, which preview the MainNet user interface
+ * and binding MainNet Terms before production cutover.
+ */
+export function isTestnetPreviewHost(value: string | null | undefined): boolean {
+  return TESTNET_PREVIEW_HOSTS.has(hostnameFromHeader(value));
 }
 
 /**

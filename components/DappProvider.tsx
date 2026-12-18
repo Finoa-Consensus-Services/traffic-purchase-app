@@ -6,32 +6,35 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
 import {
-  DappClient,
-  DiscoveryClient,
-  ExtensionAdapter,
-  RemoteAdapter,
-  SDK_VERSION,
-} from "@canton-network/dapp-sdk";
-import type {
-  ConnectResult,
-  LedgerApiParams,
-  LedgerApiResult,
-  ListAccountsResult,
-  PrepareExecuteParams,
-  StatusEvent,
-  Wallet,
-} from "@canton-network/dapp-sdk";
-import type { ProviderAdapter, WalletInfo } from "@canton-network/core-wallet-discovery";
-import { buildAdditionalAdapters } from "@/lib/dapp/config";
-import { dappLog, dappWarn } from "@/lib/dapp/client-log";
-import { discoverExtensionAdapters } from "@/lib/dapp/discover-wallets";
+  useAccount,
+  useDisconnect,
+  usePartyLayer,
+  usePartyLayerContext,
+} from "@partylayer/react";
 import {
+  toWalletId,
+  type LedgerApiParams,
+  type LedgerApiResult,
+  type Session,
+} from "@partylayer/core";
+import { useAppNetwork } from "@/components/AppNetworkProvider";
+import {
+  COOKIE_CONSENT_EVENT,
+  hasPreferencesConsent,
+} from "@/lib/cookie-consent";
+import { dappLog, dappWarn } from "@/lib/dapp/client-log";
+import {
+  createSavedRemoteWalletAdapter,
+  remoteWalletAdapterId,
+} from "@/lib/dapp/config";
+import {
+  isLedgerReadTimeout,
   messageForProviderError,
+  phaseFromProviderError,
   providerFailureDiagnostic,
 } from "@/lib/dapp/errors";
 import {
@@ -39,8 +42,9 @@ import {
   readSavedWallets,
   rememberSavedWallet,
   walletUrlKey,
+  type SavedWallet,
 } from "@/lib/dapp/saved-wallets";
-import { installPopupCapture } from "@/lib/dapp/tx-match";
+import { isRecord } from "@/lib/json-guards";
 import {
   LOCAL_PREVIEW_CC,
   LOCAL_PREVIEW_PARTY_ID,
@@ -48,12 +52,6 @@ import {
   isWalletUrl,
   localPreviewWalletEnabled,
 } from "@/lib/local-preview";
-import { normalizeWalletList, primaryWallet } from "@/lib/dapp/normalize";
-import { isWalletRpcProvider } from "@/lib/dapp/party-layer-provider";
-import { subscribeWalletInteractions } from "@/lib/dapp/wallet-interaction";
-
-type SessionProvider = NonNullable<ReturnType<DiscoveryClient["getActiveSession"]>>["provider"];
-type WalletOwner = "discovery" | "partylayer" | "preview" | "handoff" | null;
 
 export type WalletChoice = {
   id: string;
@@ -62,660 +60,435 @@ export type WalletChoice = {
   removable: boolean;
 };
 
-export type ConnectWalletResult = {
-  connected: boolean;
-  approvalUrl?: string;
+export type WalletAccount = {
+  primary?: boolean;
+  partyId: string;
+  status?: string;
+  disabled?: boolean;
+  networkId?: string;
 };
 
-export type PartyLayerSubmit = (
-  params: PrepareExecuteParams,
-) => Promise<{ updateId?: string; commandId?: string; transactionHash?: string } | null>;
+export type WalletConnection = {
+  isConnected: boolean;
+  isNetworkConnected?: boolean;
+  networkReason?: string;
+};
 
-export type PurchaseSession = {
-  prepareExecuteAndWait: DappClient["prepareExecuteAndWait"];
-  provider: SessionProvider;
-  partyLayerSubmit?: PartyLayerSubmit;
+export type WalletStatus = {
+  provider?: { id: string };
+  connection: WalletConnection;
+  network?: { networkId: string };
+  session?: { userId?: string };
+};
+
+export type ConnectWalletResult = {
+  connected: boolean;
 };
 
 type DappContextValue = {
   ready: boolean;
-  status: StatusEvent | null;
-  connection: ConnectResult | null;
-  accounts: Wallet[];
-  primaryAccount: Wallet | null;
+  session: Session | null;
+  status: WalletStatus | null;
+  connection: WalletConnection | null;
+  accounts: WalletAccount[];
+  primaryAccount: WalletAccount | null;
   wallets: WalletChoice[];
-  approvalUrl: string | null;
   error: string | null;
   busy: boolean;
   previewCc: number | null;
-  partyLayerEnabled: boolean;
-  refreshStatus: () => Promise<StatusEvent | null>;
-  adoptPartyLayerProvider: (provider: unknown) => Promise<void>;
-  releasePartyLayerProvider: () => void;
-  registerPartyLayerDisconnect: (disconnect: (() => Promise<void>) | null) => void;
-  registerPartyLayerReconnect: (
-    reconnect: ((providerId: string) => Promise<void>) | null,
-  ) => void;
-  registerPartyLayerSubmit: (submit: PartyLayerSubmit | null) => void;
-  reconnectPartyLayer: (providerId: string) => Promise<boolean>;
-  refreshWallets: () => Promise<void>;
-  connectWallet: (providerId: string) => Promise<ConnectWalletResult>;
+  connectWallet: (walletId: string) => Promise<ConnectWalletResult>;
   disconnectWallet: () => Promise<void>;
   registerRemoteWallet: (label: string, dappApiUrl: string) => void;
-  removeSavedWallet: (providerId: string) => Promise<void>;
-  clearApprovalUrl: () => void;
-  purchaseSession: () => PurchaseSession | null;
+  removeSavedWallet: (walletId: string) => Promise<void>;
   ledgerApi: (params: LedgerApiParams) => Promise<LedgerApiResult>;
 };
 
 const DappContext = createContext<DappContextValue | null>(null);
 
-function savedWalletKeys() {
-  return new Set(
-    readSavedWallets().flatMap((wallet) => {
-      const key = walletUrlKey(wallet.dappApiUrl);
-      return key ? [key] : [];
-    }),
-  );
+function readPersistedCustomWallets(): SavedWallet[] {
+  if (typeof window === "undefined" || !hasPreferencesConsent()) return [];
+  return readSavedWallets();
 }
 
-/** DiscoveryClient keeps adapters in a private map and has no public unregister. */
-function dropAdapter(discovery: DiscoveryClient, providerId: string) {
-  const registry = discovery as unknown as {
-    adapters?: Map<string, ProviderAdapter>;
+function toWalletChoice(wallet: SavedWallet, removable: boolean): WalletChoice {
+  return {
+    id: remoteWalletAdapterId(wallet.dappApiUrl),
+    label: wallet.label,
+    detail: wallet.dappApiUrl,
+    removable,
   };
-  const adapter = registry.adapters?.get(providerId);
-  adapter?.teardown();
-  registry.adapters?.delete(providerId);
 }
 
-function rememberKernel(info: WalletInfo) {
-  try {
-    if (info.type === "remote" && info.url) {
-      localStorage.setItem(
-        "splice_wallet_kernel_discovery",
-        JSON.stringify({ walletType: "remote", url: info.url }),
-      );
-      return;
-    }
-    if (info.type === "browser") {
-      localStorage.setItem(
-        "splice_wallet_kernel_discovery",
-        JSON.stringify({ walletType: "extension", providerId: info.providerId }),
-      );
-    }
-  } catch {
-    // The live session still works when storage is blocked.
-  }
+type ProviderStatusInfo = {
+  isNetworkConnected: boolean;
+  networkReason?: string;
+  userId?: string;
+  accountStatus?: string;
+  disabled?: boolean;
+};
+
+function parseProviderStatus(raw: unknown): ProviderStatusInfo | null {
+  if (!isRecord(raw)) return null;
+  const conn = isRecord(raw.connection) ? raw.connection : raw;
+  const isNetworkConnected = conn.isNetworkConnected !== false;
+  const networkReason =
+    typeof conn.networkReason === "string" && conn.networkReason.length > 0
+      ? conn.networkReason
+      : undefined;
+  const sessionRecord = isRecord(raw.session) ? raw.session : null;
+  const userId =
+    sessionRecord && typeof sessionRecord.userId === "string" && sessionRecord.userId.length > 0
+      ? sessionRecord.userId
+      : undefined;
+  return { isNetworkConnected, networkReason, userId };
 }
 
-export function DappProvider({
-  children,
-  appOrigin,
-  partyLayerEnabled = false,
-}: {
-  children: ReactNode;
-  appOrigin: string;
-  partyLayerEnabled?: boolean;
-}) {
-  const [ready, setReady] = useState(false);
-  const [status, setStatus] = useState<StatusEvent | null>(null);
-  const [connection, setConnection] = useState<ConnectResult | null>(null);
-  const [accounts, setAccounts] = useState<Wallet[]>([]);
-  const [wallets, setWallets] = useState<WalletChoice[]>([]);
-  const [approvalUrl, setApprovalUrl] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+export function DappProvider({ children }: { children: ReactNode }) {
+  const client = usePartyLayer();
+  const appNetwork = useAppNetwork();
+  const { session: rawSession, isRestoring } = usePartyLayerContext();
+  const account = useAccount();
+  const { disconnect: partyLayerDisconnect, isDisconnecting } = useDisconnect();
+
   const [previewCc, setPreviewCc] = useState<number | null>(null);
-  const discoveryRef = useRef<DiscoveryClient | null>(null);
-  const clientRef = useRef<DappClient | null>(null);
-  const providerListenersCleanup = useRef<(() => void) | null>(null);
-  const ownerRef = useRef<WalletOwner>(null);
-  const externalProviderRef = useRef<SessionProvider | null>(null);
-  const adoptGenerationRef = useRef(0);
-  const partyLayerDisconnectRef = useRef<(() => Promise<void>) | null>(null);
-  const partyLayerReconnectRef = useRef<
-    ((providerId: string) => Promise<void>) | null
-  >(null);
-  const partyLayerSubmitRef = useRef<PartyLayerSubmit | null>(null);
-
-  useEffect(
-    () =>
-      subscribeWalletInteractions((interaction) => {
-        if (interaction.error) setError(interaction.error);
-      }),
-    [],
+  const [error, setError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const [providerStatus, setProviderStatus] = useState<ProviderStatusInfo | null>(null);
+  const [savedWallets, setSavedWallets] = useState<SavedWallet[]>(() =>
+    readPersistedCustomWallets(),
   );
+  const [ephemeralWallets, setEphemeralWallets] = useState<SavedWallet[]>([]);
 
-  const syncWallets = useCallback(() => {
-    const discovery = discoveryRef.current;
-    if (!discovery) return;
-    const saved = savedWalletKeys();
-    setWallets(
-      discovery
-        .listWallets()
-        .filter((wallet) => !wallet.url || isWalletUrl(wallet.url))
-        .map((wallet) => ({
-          id: wallet.providerId,
-          label: wallet.name,
-          detail: wallet.url,
-          removable: Boolean(wallet.url && saved.has(walletUrlKey(wallet.url) ?? "")),
-        })),
-    );
-  }, []);
+  const recognizedSession =
+    previewCc === null && rawSession && !rawSession.networkMismatch ? rawSession : null;
 
-  const refreshAccounts = useCallback(async () => {
-    const client = clientRef.current;
-    if (!client) {
-      setAccounts([]);
-      return;
-    }
-    try {
-      const list = await client.listAccounts();
-      setAccounts(normalizeWalletList(list as ListAccountsResult));
-    } catch {
-      setAccounts([]);
-    }
-  }, []);
-
-  const refreshStatus = useCallback(async (): Promise<StatusEvent | null> => {
-    const client = clientRef.current;
-    if (!client) {
-      setStatus(null);
-      setConnection(null);
-      setAccounts([]);
-      return null;
-    }
-    try {
-      const next = await client.status();
-      setStatus(next);
-      setConnection(next.connection);
-      if (next.connection.isConnected) {
-        await refreshAccounts();
-      } else {
-        setAccounts([]);
-      }
-      setError(null);
-      return next;
-    } catch (err) {
-      if (discoveryRef.current?.getActiveSession()) {
-        setError(messageForProviderError(err));
-      }
-      return null;
-    }
-  }, [refreshAccounts]);
-
-  const detachProviderListeners = useCallback(() => {
-    providerListenersCleanup.current?.();
-    providerListenersCleanup.current = null;
-  }, []);
-
-  const attachProviderListeners = useCallback(
-    (provider: SessionProvider) => {
-      detachProviderListeners();
-      const onStatus = (event: StatusEvent) => {
-        setStatus(event);
-        setConnection(event.connection);
-        if (event.connection.isConnected) {
-          void refreshAccounts();
-        }
-      };
-      const onAccounts = (event: Wallet[] | Wallet) => {
-        setAccounts(normalizeWalletList(event));
-      };
-      provider.on("statusChanged", onStatus);
-      provider.on("accountsChanged", onAccounts);
-      providerListenersCleanup.current = () => {
-        provider.removeListener("statusChanged", onStatus);
-        provider.removeListener("accountsChanged", onAccounts);
-      };
-    },
-    [detachProviderListeners, refreshAccounts],
-  );
-
-  const bindSession = useCallback(() => {
-    const session = discoveryRef.current?.getActiveSession();
-    if (!session) {
-      if (ownerRef.current === "discovery") clientRef.current = null;
-      return;
-    }
-    if (ownerRef.current === "partylayer" || ownerRef.current === "preview") return;
-    ownerRef.current = "discovery";
-    externalProviderRef.current = null;
-    const info = session.adapter.getInfo();
-    const target = session.adapter instanceof ExtensionAdapter ? session.adapter.target : undefined;
-    clientRef.current = new DappClient(session.provider, {
-      providerType: info.type,
-      target,
-    });
-    rememberKernel(info);
-    attachProviderListeners(session.provider);
-  }, [attachProviderListeners]);
-
-  const refreshWallets = useCallback(async () => {
-    const discovery = discoveryRef.current;
-    if (!discovery) return;
-    const found = await discoverExtensionAdapters();
-    const known = new Set(discovery.listAdapters().map((adapter) => adapter.providerId));
-    for (const adapter of found) {
-      if (known.has(adapter.providerId)) continue;
-      discovery.registerAdapter(adapter);
-      known.add(adapter.providerId);
-    }
-    syncWallets();
-  }, [syncWallets]);
-
+  // Listen for PartyLayer client errors (ignoring benign ledger read timeouts).
   useEffect(() => {
-    let cancelled = false;
-    async function boot() {
-      try {
-        const adapters = buildAdditionalAdapters(appOrigin, partyLayerEnabled);
-        const knownUrls = new Set(
-          adapters.flatMap((adapter) => {
-            if (!(adapter instanceof RemoteAdapter)) return [];
-            const key = walletUrlKey(adapter.rpcUrl);
-            return key ? [key] : [];
-          }),
-        );
-        for (const saved of readSavedWallets()) {
-          const key = walletUrlKey(saved.dappApiUrl);
-          if (!key || knownUrls.has(key)) continue;
-          knownUrls.add(key);
-          adapters.push(
-            new RemoteAdapter({
-              name: saved.label,
-              rpcUrl: saved.dappApiUrl,
-              description: "Custom CIP-0103 remote wallet URL",
-            }),
-          );
-        }
-        const extensions = await discoverExtensionAdapters();
-        dappLog("wallet", "SDK init", {
-          adapterCount: adapters.length + extensions.length,
-          sdkVersion: SDK_VERSION,
-        });
-        const discovery = await DiscoveryClient.create({
-          adapters: [...adapters, ...extensions],
-        });
-        if (cancelled) {
-          discovery.destroy();
-          return;
-        }
-        discoveryRef.current = discovery;
-        syncWallets();
-        if (discovery.getActiveSession()) {
-          bindSession();
-          const latest = await refreshStatus();
-          dappLog("wallet", "Restored session", {
-            providerId: latest?.provider?.id,
-            partyId: latest?.session?.userId,
-          });
-        }
-      } catch (err) {
-        if (!cancelled) {
-          const message = messageForProviderError(err);
-          dappWarn("wallet", "Boot failed", { message });
-          setError(message);
-        }
-      } finally {
-        if (!cancelled) setReady(true);
-      }
+    return client.on("error", (event) => {
+      if (event.type !== "error" || isLedgerReadTimeout(event.error)) return;
+      const err = event.error as Error & { details?: Record<string, unknown> };
+      const details =
+        typeof err.details === "object" && err.details !== null ? err.details : null;
+      const walletId =
+        details && typeof details.walletId === "string" ? details.walletId : "wallet";
+      const diagnostic = providerFailureDiagnostic(
+        walletId,
+        phaseFromProviderError(
+          event.error,
+          recognizedSession ? "submission" : "connection",
+        ),
+        event.error,
+      );
+      dappWarn("wallet", "PartyLayer error", { walletId, message: diagnostic.summary });
+      setError(diagnostic.summary);
+    });
+  }, [client, recognizedSession]);
+
+  // Clear stale error when a valid session connects.
+  useEffect(() => {
+    if (recognizedSession) {
+      setError(null);
+      setPreviewCc(null);
     }
-    void boot();
+  }, [recognizedSession]);
+
+  // Sync optional Preferences cookie consent with saved custom remote wallets.
+  useEffect(() => {
+    const onConsentChange = () => {
+      if (!hasPreferencesConsent()) {
+        setSavedWallets([]);
+        return;
+      }
+      setError((current) =>
+        current?.startsWith("Preferences storage is off.") ? null : current,
+      );
+      setSavedWallets(readSavedWallets());
+    };
+    window.addEventListener(COOKIE_CONSENT_EVENT, onConsentChange);
+    return () => window.removeEventListener(COOKIE_CONSENT_EVENT, onConsentChange);
+  }, []);
+
+  // Probe the active wallet's live CIP-0103 status for network reachability (isNetworkConnected)
+  // and session userId. Re-runs on session change so a wallet switch drops stale status.
+  useEffect(() => {
+    if (!recognizedSession) {
+      setProviderStatus(null);
+      return;
+    }
+    let cancelled = false;
+    const provider = client.asProvider();
+    const applyStatus = (raw: unknown) => {
+      if (cancelled) return;
+      const parsed = parseProviderStatus(raw);
+      if (parsed) setProviderStatus(parsed);
+    };
+
+    void Promise.resolve(provider.request({ method: "status" }))
+      .then(applyStatus)
+      .catch(() => {
+        if (!cancelled) setProviderStatus({ isNetworkConnected: true });
+      });
+
+    const onStatusChanged = (raw: unknown) => applyStatus(raw);
+    provider.on("statusChanged", onStatusChanged);
     return () => {
       cancelled = true;
-      detachProviderListeners();
-      discoveryRef.current?.destroy();
-      discoveryRef.current = null;
-      clientRef.current = null;
+      provider.removeListener("statusChanged", onStatusChanged);
     };
-  }, [appOrigin, bindSession, detachProviderListeners, partyLayerEnabled, refreshStatus, syncWallets]);
+  }, [client, recognizedSession]);
+
+  const wallets = useMemo<WalletChoice[]>(() => {
+    const seen = new Set<string>();
+    const list: WalletChoice[] = [];
+    for (const wallet of savedWallets) {
+      const key = walletUrlKey(wallet.dappApiUrl);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      list.push(toWalletChoice(wallet, true));
+    }
+    for (const wallet of ephemeralWallets) {
+      const key = walletUrlKey(wallet.dappApiUrl);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      list.push(toWalletChoice(wallet, false));
+    }
+    return list;
+  }, [ephemeralWallets, savedWallets]);
 
   const connectWallet = useCallback(
-    async (providerId: string): Promise<ConnectWalletResult> => {
-      if (providerId === LOCAL_PREVIEW_WALLET_ID) {
+    async (walletId: string): Promise<ConnectWalletResult> => {
+      if (walletId === LOCAL_PREVIEW_WALLET_ID) {
         if (!localPreviewWalletEnabled()) {
           setError("Local wallet is only available in the local preview.");
           return { connected: false };
         }
-        adoptGenerationRef.current += 1;
-        ownerRef.current = "handoff";
-        await partyLayerDisconnectRef.current?.();
-        detachProviderListeners();
-        clientRef.current = null;
-        ownerRef.current = "preview";
-        externalProviderRef.current = null;
-        const connection = { isConnected: true, isNetworkConnected: true };
+        if (recognizedSession) {
+          try {
+            await partyLayerDisconnect();
+          } catch {
+            // Proceed into preview mode even if remote disconnect rejects.
+          }
+        }
         setError(null);
-        setApprovalUrl(null);
         setPreviewCc(LOCAL_PREVIEW_CC);
-        setConnection(connection);
-        setAccounts([
-          {
-            primary: true,
-            partyId: LOCAL_PREVIEW_PARTY_ID,
-            status: "allocated",
-            hint: "local",
-            publicKey: "local-preview",
-            namespace: "1220abcdpreview",
-            networkId: "global-domain::local-ui",
-            signingProviderId: "local",
-          },
-        ]);
-        setStatus({
-          provider: { id: LOCAL_PREVIEW_WALLET_ID, providerType: "remote", url: "http://localhost/fixture" },
-          connection,
-          network: { networkId: "global-domain::local-ui" },
-          session: { userId: LOCAL_PREVIEW_PARTY_ID, accessToken: "local-preview" },
-        });
         return { connected: true };
       }
-      const discovery = discoveryRef.current;
-      if (!discovery) return { connected: false };
-      adoptGenerationRef.current += 1;
-      ownerRef.current = "handoff";
-      await partyLayerDisconnectRef.current?.();
-      if (ownerRef.current === "handoff") ownerRef.current = null;
-      externalProviderRef.current = null;
-      detachProviderListeners();
-      clientRef.current = null;
-      setBusy(true);
+
+      setConnecting(true);
       setError(null);
-      setApprovalUrl(null);
-      let approval: string | undefined;
-      let resolveApproval: ((url: string) => void) | null = null;
-      const approvalPromise = new Promise<string>((resolve) => {
-        resolveApproval = resolve;
-      });
-      const restoreCapture = installPopupCapture((url) => {
-        approval = url;
-        setApprovalUrl(url);
-        resolveApproval?.(url);
-      });
-      const finish = async () => {
-        bindSession();
-        const latest = await refreshStatus();
-        const connected = latest?.connection.isConnected === true;
+      try {
+        dappLog("wallet", "Connect started", { walletId });
+        const next = await client.connect({ walletId: toWalletId(walletId) });
+        const connected = Boolean(next && !next.networkMismatch);
         dappLog("wallet", "Connect finished", {
           isConnected: connected,
-          providerId: latest?.provider?.id,
-          networkId: latest?.network?.networkId,
+          walletId: String(next.walletId),
+          networkId: next.network,
         });
-        if (!connected) {
-          const connection = latest?.connection as
-            | { reason?: string; networkReason?: string }
-            | undefined;
-          const reason =
-            connection?.reason ??
-            connection?.networkReason ??
-            "The wallet reported that it is not connected.";
-          setError(
-            providerFailureDiagnostic(
-              latest?.provider?.id ?? providerId,
-              "connection",
-              new Error(reason),
-            ).summary,
-          );
-        }
-        return connected;
-      };
-      try {
-        dappLog("wallet", "Connect started", { providerId });
-        const connectPromise = discovery.connect(providerId);
-        const outcome = await Promise.race([
-          connectPromise.then(() => "connected" as const),
-          approvalPromise.then(() => "approval" as const),
-        ]);
-        if (outcome === "approval") {
-          void connectPromise
-            .then(() => finish())
-            .catch((err: unknown) => {
-              setError(messageForProviderError(err));
-            });
-          return { connected: false, approvalUrl: approval };
-        }
-        const connected = await finish();
-        return { connected, approvalUrl: approval };
+        return { connected };
       } catch (err) {
         const message = messageForProviderError(err);
-        dappWarn("wallet", "Connect failed", { message });
+        dappWarn("wallet", "Connect failed", { walletId, message });
         setError(message);
-        return { connected: false, approvalUrl: approval };
+        return { connected: false };
       } finally {
-        restoreCapture();
-        setBusy(false);
+        setConnecting(false);
       }
     },
-    [bindSession, detachProviderListeners, refreshStatus],
+    [client, partyLayerDisconnect, recognizedSession],
   );
 
   const disconnectWallet = useCallback(async () => {
-    setBusy(true);
     setError(null);
-    setApprovalUrl(null);
-    setPreviewCc(null);
-    adoptGenerationRef.current += 1;
-    ownerRef.current = null;
-    externalProviderRef.current = null;
+    if (previewCc !== null) {
+      setPreviewCc(null);
+      return;
+    }
     try {
-      detachProviderListeners();
-      await partyLayerDisconnectRef.current?.();
-      await discoveryRef.current?.disconnect();
-      clientRef.current = null;
-      setAccounts([]);
-      setStatus(null);
-      setConnection(null);
+      await partyLayerDisconnect();
     } catch (err) {
       setError(messageForProviderError(err));
-    } finally {
-      setBusy(false);
     }
-  }, [detachProviderListeners]);
+  }, [partyLayerDisconnect, previewCc]);
 
   const registerRemoteWallet = useCallback(
     (label: string, dappApiUrl: string) => {
-      const discovery = discoveryRef.current;
       const url = dappApiUrl.trim();
-      if (!discovery || !url) return;
+      if (!url) return;
       if (!isWalletUrl(url)) {
         setError("Enter a full wallet URL, starting with https://.");
         return;
       }
       const name = label.trim() || "Remote wallet";
-      if (!rememberSavedWallet(name, url)) {
-        setError("This browser blocked saving the wallet. It will disappear after a refresh.");
-      }
-      const key = walletUrlKey(url);
-      const existing = discovery
-        .listWallets()
-        .some((wallet) => wallet.url && walletUrlKey(wallet.url) === key);
-      if (existing) {
-        syncWallets();
+      let adapter;
+      try {
+        adapter = createSavedRemoteWalletAdapter(name, url, undefined, appNetwork);
+      } catch (err) {
+        setError(messageForProviderError(err));
         return;
       }
-      discovery.registerAdapter(
-        new RemoteAdapter({
-          name,
-          rpcUrl: url,
-          description: "Custom CIP-0103 remote wallet URL",
-        }),
-      );
-      dappLog("wallet", "Registered remote adapter", { label: name, rpcUrl: url });
-      syncWallets();
+
+      client.registerAdapter(adapter);
+      dappLog("wallet", "Registered remote adapter", {
+        label: name,
+        walletId: String(adapter.walletId),
+      });
+
+      if (hasPreferencesConsent()) {
+        if (!rememberSavedWallet(name, url)) {
+          setError(
+            "This browser blocked saving the wallet. It will disappear after a refresh.",
+          );
+          setEphemeralWallets((prev) => [
+            ...prev.filter((w) => walletUrlKey(w.dappApiUrl) !== walletUrlKey(url)),
+            { label: name, dappApiUrl: url },
+          ]);
+        } else {
+          setError(null);
+          setSavedWallets(readSavedWallets());
+        }
+      } else {
+        setError(
+          "Preferences storage is off. Enable it in Cookie settings to keep custom wallets after reload.",
+        );
+        setEphemeralWallets((prev) => [
+          ...prev.filter((w) => walletUrlKey(w.dappApiUrl) !== walletUrlKey(url)),
+          { label: name, dappApiUrl: url },
+        ]);
+      }
     },
-    [syncWallets],
+    [appNetwork, client],
   );
 
   const removeSavedWallet = useCallback(
-    async (providerId: string) => {
-      const discovery = discoveryRef.current;
-      if (!discovery) return;
-      const info = discovery.listWallets().find((wallet) => wallet.providerId === providerId);
-      if (!info?.url || !walletUrlKey(info.url)) return;
-      if (!savedWalletKeys().has(walletUrlKey(info.url) ?? "")) return;
-      if (!forgetSavedWallet(info.url)) {
+    async (walletId: string) => {
+      const target = savedWallets.find(
+        (wallet) => remoteWalletAdapterId(wallet.dappApiUrl) === walletId,
+      );
+      if (!target) return;
+      if (!forgetSavedWallet(target.dappApiUrl)) {
         setError("This browser blocked removing the wallet.");
         return;
       }
-      if (discovery.getActiveSession()?.providerId === providerId) {
+      setSavedWallets(readSavedWallets());
+      if (recognizedSession && String(recognizedSession.walletId) === walletId) {
         await disconnectWallet();
       }
-      dropAdapter(discovery, providerId);
-      syncWallets();
     },
-    [disconnectWallet, syncWallets],
+    [disconnectWallet, recognizedSession, savedWallets],
   );
 
-  const purchaseSession = useCallback((): PurchaseSession | null => {
-    const client = clientRef.current;
-    if (ownerRef.current === "partylayer" && externalProviderRef.current && client) {
+  const ledgerApi = useCallback(
+    async (params: LedgerApiParams): Promise<LedgerApiResult> => {
+      if (!recognizedSession) {
+        throw new Error("Connect a wallet before reading the ledger.");
+      }
+      return client.ledgerApi(params, {
+        expectedSessionId: recognizedSession.sessionId,
+      });
+    },
+    [client, recognizedSession],
+  );
+
+  const { accounts, primaryAccount, connection, status } = useMemo(() => {
+    if (previewCc !== null) {
+      const previewAccount: WalletAccount = {
+        primary: true,
+        partyId: LOCAL_PREVIEW_PARTY_ID,
+        status: "allocated",
+        networkId: "global-domain::local-ui",
+      };
+      const previewConnection: WalletConnection = {
+        isConnected: true,
+        isNetworkConnected: true,
+      };
       return {
-        prepareExecuteAndWait: (params) => client.prepareExecuteAndWait(params),
-        provider: externalProviderRef.current,
-        partyLayerSubmit: partyLayerSubmitRef.current ?? undefined,
+        accounts: [previewAccount],
+        primaryAccount: previewAccount,
+        connection: previewConnection,
+        status: {
+          provider: { id: LOCAL_PREVIEW_WALLET_ID },
+          connection: previewConnection,
+          network: { networkId: "global-domain::local-ui" },
+          session: { userId: LOCAL_PREVIEW_PARTY_ID },
+        } satisfies WalletStatus,
       };
     }
-    const session = discoveryRef.current?.getActiveSession();
-    if (!session || !client) return null;
-    return {
-      prepareExecuteAndWait: (params) => client.prepareExecuteAndWait(params),
-      provider: session.provider,
+
+    if (!recognizedSession) {
+      return {
+        accounts: [] as WalletAccount[],
+        primaryAccount: null as WalletAccount | null,
+        connection: null as WalletConnection | null,
+        status: null as WalletStatus | null,
+      };
+    }
+
+    const partyId = account.party ?? String(recognizedSession.partyId);
+    const networkId = account.networkId ?? String(recognizedSession.network);
+    const activeAccount: WalletAccount = {
+      primary: true,
+      partyId,
+      status: account.account?.status ?? "allocated",
+      networkId,
     };
-  }, []);
+    const isNetworkConnected = providerStatus?.isNetworkConnected ?? true;
+    const activeConnection: WalletConnection = {
+      isConnected: true,
+      isNetworkConnected,
+      ...(providerStatus?.networkReason
+        ? { networkReason: providerStatus.networkReason }
+        : {}),
+    };
+    return {
+      accounts: [activeAccount],
+      primaryAccount: activeAccount,
+      connection: activeConnection,
+      status: {
+        provider: { id: String(recognizedSession.walletId) },
+        connection: activeConnection,
+        network: { networkId },
+        ...(providerStatus?.userId ? { session: { userId: providerStatus.userId } } : {}),
+      } satisfies WalletStatus,
+    };
+  }, [account.account?.status, account.networkId, account.party, previewCc, providerStatus, recognizedSession]);
 
-  const adoptPartyLayerProvider = useCallback(
-    async (provider: unknown) => {
-      if (!isWalletRpcProvider(provider)) return;
-      const generation = adoptGenerationRef.current;
-      if (ownerRef.current === "handoff" || ownerRef.current === "preview") return;
-      const discovery = discoveryRef.current;
-      if (discovery?.getActiveSession()) {
-        try {
-          await discovery.disconnect();
-        } catch {
-          // The PartyLayer session still replaces it below.
-        }
-      }
-      if (generation !== adoptGenerationRef.current) return;
-      const sessionProvider = provider as unknown as SessionProvider;
-      ownerRef.current = "partylayer";
-      externalProviderRef.current = sessionProvider;
-      clientRef.current = new DappClient(sessionProvider as never);
-      attachProviderListeners(sessionProvider);
-      await refreshStatus();
-    },
-    [attachProviderListeners, refreshStatus],
-  );
+  const busy = connecting || isDisconnecting;
+  const ready = !isRestoring;
 
-  const releasePartyLayerProvider = useCallback(() => {
-    if (ownerRef.current !== "partylayer") return;
-    ownerRef.current = null;
-    externalProviderRef.current = null;
-    detachProviderListeners();
-    clientRef.current = null;
-    setAccounts([]);
-    setStatus(null);
-    setConnection(null);
-  }, [detachProviderListeners]);
-
-  const registerPartyLayerDisconnect = useCallback((disconnect: (() => Promise<void>) | null) => {
-    partyLayerDisconnectRef.current = disconnect;
-  }, []);
-
-  const registerPartyLayerReconnect = useCallback(
-    (reconnect: ((providerId: string) => Promise<void>) | null) => {
-      partyLayerReconnectRef.current = reconnect;
-    },
-    [],
-  );
-
-  const reconnectPartyLayer = useCallback(async (providerId: string) => {
-    const reconnect = partyLayerReconnectRef.current;
-    if (!reconnect) return false;
-    setBusy(true);
-    setError(null);
-    setApprovalUrl(null);
-    try {
-      await reconnect(providerId);
-      return true;
-    } catch (err) {
-      setError(messageForProviderError(err));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-
-  const registerPartyLayerSubmit = useCallback((submit: PartyLayerSubmit | null) => {
-    partyLayerSubmitRef.current = submit;
-  }, []);
-
-  const ledgerApi = useCallback(async (params: LedgerApiParams) => {
-    const client = clientRef.current;
-    if (!client) {
-      throw new Error("Connect a wallet before reading the ledger.");
-    }
-    return client.ledgerApi(params);
-  }, []);
-
-  const clearApprovalUrl = useCallback(() => setApprovalUrl(null), []);
-  const primaryAccount = useMemo(() => primaryWallet(accounts), [accounts]);
-
-  const value = useMemo(
-    (): DappContextValue => ({
+  const value = useMemo<DappContextValue>(
+    () => ({
       ready,
+      session: recognizedSession,
       status,
       connection,
       accounts,
       primaryAccount,
       wallets,
-      approvalUrl,
       error,
       busy,
       previewCc,
-      partyLayerEnabled,
-      refreshStatus,
-      adoptPartyLayerProvider,
-      releasePartyLayerProvider,
-      registerPartyLayerDisconnect,
-      registerPartyLayerReconnect,
-      registerPartyLayerSubmit,
-      reconnectPartyLayer,
-      refreshWallets,
       connectWallet,
       disconnectWallet,
       registerRemoteWallet,
       removeSavedWallet,
-      clearApprovalUrl,
-      purchaseSession,
       ledgerApi,
     }),
     [
       ready,
+      recognizedSession,
       status,
       connection,
       accounts,
       primaryAccount,
       wallets,
-      approvalUrl,
       error,
       busy,
       previewCc,
-      partyLayerEnabled,
-      refreshStatus,
-      adoptPartyLayerProvider,
-      releasePartyLayerProvider,
-      registerPartyLayerDisconnect,
-      registerPartyLayerReconnect,
-      registerPartyLayerSubmit,
-      reconnectPartyLayer,
-      refreshWallets,
       connectWallet,
       disconnectWallet,
       registerRemoteWallet,
       removeSavedWallet,
-      clearApprovalUrl,
-      purchaseSession,
       ledgerApi,
     ],
   );

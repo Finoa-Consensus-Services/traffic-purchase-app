@@ -1,4 +1,4 @@
-import type { PrepareExecuteParams } from "@canton-network/dapp-sdk";
+import type { PrepareExecuteParams } from "@/lib/purchase/types";
 import type { FactoryChoiceArguments } from "@/lib/purchase/factory-registry";
 import type { TransferFactoryContext } from "@/lib/purchase/fetch-transfer-factory";
 import {
