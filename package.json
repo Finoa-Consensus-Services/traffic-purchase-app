@@ -20,7 +20,7 @@
     "@partylayer/provider": "0.7.2",
     "@partylayer/react": "3.6.1",
     "@partylayer/sdk": "0.24.1",
-    "next": "^16.4.6",
+    "next": "^16.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
