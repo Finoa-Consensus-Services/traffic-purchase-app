@@ -52,6 +52,7 @@ import { QuoteCountdown } from "@/components/buy/QuoteCountdown";
 import { SavedValidatorList } from "@/components/buy/SavedValidatorList";
 import { WalletDialog } from "@/components/buy/WalletDialog";
 import { lighthousePartyUrl, lighthouseTransactionUrl } from "@/lib/lighthouse";
+import { clientApiError, readJsonBody } from "@/lib/http-json";
 import { isCantonUpdateId } from "@partylayer/core";
 import { readBrowserBuyDraft, writeBrowserBuyDraft, type BuyDraft } from "@/lib/purchase/buy-draft";
 import { walletSwitchLeavesReceipt } from "@/lib/purchase/wallet-switch";
@@ -132,13 +133,11 @@ async function requestQuote(senderPartyId?: string): Promise<QuoteResponse> {
   const response = await fetch(
     params.size > 0 ? `/api/quote?${params.toString()}` : "/api/quote",
   );
-  const body: unknown = await response.json();
+  const body: unknown = await readJsonBody(response);
   if (!response.ok || !isQuoteResponse(body)) {
-    const message =
-      typeof body === "object" && body !== null && "error" in body && typeof body.error === "string"
-        ? body.error
-        : "The network quote is unavailable.";
-    throw new Error(message === "fetch failed" ? "The network quote is unavailable." : message);
+    throw new Error(
+      clientApiError(response, body, "The network quote is unavailable."),
+    );
   }
   return body;
 }
@@ -282,11 +281,12 @@ export function BuyWizard() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ query: nextQuery, domainId }),
       });
-      const body = (await response.json()) as
+      const body = (await readJsonBody(response)) as
         | { ok: true; members: MemberTraffic[] }
-        | { error?: string };
-      if (!response.ok || !("ok" in body) || !body.ok) {
-        throw new Error("error" in body && body.error ? body.error : "Lookup failed");
+        | { error?: string }
+        | null;
+      if (!response.ok || !body || !("ok" in body) || !body.ok) {
+        throw new Error(clientApiError(response, body, "Lookup failed"));
       }
       setMembers(body.members);
       setSelectedMemberId(body.members.length === 1 ? body.members[0].memberId : null);
@@ -379,10 +379,11 @@ export function BuyWizard() {
         });
         if (cancelled) return;
         if (response.ok) {
-          const body = (await response.json()) as
+          const body = (await readJsonBody(response)) as
             | { ok: true; members: MemberTraffic[] }
-            | { ok?: false };
-          if ("ok" in body && body.ok) {
+            | { ok?: false }
+            | null;
+          if (body && "ok" in body && body.ok) {
             const member =
               body.members.find((row) => row.memberId === baseline.memberId) ??
               body.members[0];
