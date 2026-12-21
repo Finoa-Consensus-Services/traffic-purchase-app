@@ -275,7 +275,10 @@ export function shouldContinueAcsFallback(error: unknown): boolean {
     message.includes("unexpected active-contracts") ||
     message.includes("deprecated") ||
     message.includes("unknown field") ||
-    message.includes("invalid param")
+    message.includes("invalid param") ||
+    message.includes("invalid_argument") ||
+    message.includes("invalid_field") ||
+    /\bledger api http 400\b/.test(message)
   );
 }
 

@@ -22,10 +22,8 @@ export const HOLDING_INTERFACE_ID =
 const HOLDING_INTERFACE_ID_V2 =
   "#splice-api-token-holding-v2:Splice.Api.Token.HoldingV2:Holding";
 
-const AMULET_TEMPLATE_IDS = [
-  "#splice-amulet:Splice.Amulet:Amulet",
-  "Splice.Amulet:Amulet",
-];
+/** Canton 3.5+ ACS filters accept only package-name identifiers. */
+const AMULET_TEMPLATE_IDS = ["#splice-amulet:Splice.Amulet:Amulet"];
 
 function templateIdString(raw: unknown): string {
   if (typeof raw === "string") {

@@ -311,7 +311,46 @@ test("listAmuletHoldings uses one combined ACS query when the wallet has no Cant
     first.includes("#splice-api-token-holding-v2:Splice.Api.Token.HoldingV2:Holding"),
     true,
   );
+  assert.equal(first.includes("#splice-amulet:Splice.Amulet:Amulet"), true);
+  assert.equal(first.includes('"templateId":"Splice.Amulet:Amulet"'), false);
   assert.equal(JSON.stringify(bodies[1]).includes("WildcardFilter"), true);
+});
+
+test("listAmuletHoldings falls back after Vala Ledger API HTTP 400", async () => {
+  let activeCalls = 0;
+  const ledgerApi = async (params: {
+    resource: string;
+    body?: unknown;
+  }): Promise<Record<string, unknown>> => {
+    if (params.resource === "/v2/state/ledger-end") return { offset: 18 };
+    activeCalls += 1;
+    if (activeCalls === 1) {
+      throw Object.assign(new Error("Ledger API HTTP 400"), { code: "TRANSPORT_ERROR" });
+    }
+    return {
+      activeContracts: [
+        {
+          createdEvent: {
+            contractId: "cid-after-400",
+            interfaceViews: [
+              {
+                interfaceId: HOLDING_INTERFACE_ID,
+                viewValue: {
+                  instrumentId: { admin: "dso", id: "Amulet" },
+                  amount: "7",
+                  lock: null,
+                },
+              },
+            ],
+          },
+        },
+      ],
+    };
+  };
+
+  const holdings = await listAmuletHoldings(ledgerApi, "alice::1220");
+  assert.equal(activeCalls, 2);
+  assert.deepEqual(holdings, [{ contractId: "cid-after-400", amountCc: 7 }]);
 });
 
 test("listAmuletHoldings stops after a Loop rate-limit error", async () => {
@@ -411,7 +450,9 @@ test("listLegacyInputAmuletHoldings prefers template rows and assertInputAmuletC
     if (params.resource === "/v2/state/ledger-end") {
       return { offset: 42 };
     }
-    if (JSON.stringify(params.body).includes("TemplateFilter")) {
+    const serialized = JSON.stringify(params.body);
+    assert.equal(serialized.includes('"templateId":"Splice.Amulet:Amulet"'), false);
+    if (serialized.includes("TemplateFilter")) {
       return {
         activeContracts: [
           {

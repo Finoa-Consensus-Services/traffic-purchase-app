@@ -141,6 +141,15 @@ test("ledger ACS fallbacks stop on Loop rate limits and continue on format error
   );
 });
 
+test("ledger ACS fallbacks continue after Vala Ledger API HTTP 400", () => {
+  const badRequest = Object.assign(new Error("Ledger API HTTP 400"), {
+    code: "TRANSPORT_ERROR",
+  });
+  assert.equal(shouldContinueAcsFallback(badRequest), true);
+  assert.equal(shouldContinueAcsFallback(new Error("Ledger API HTTP 401")), false);
+  assert.equal(shouldContinueAcsFallback(new Error("Ledger API HTTP 403")), false);
+});
+
 test("provider diagnostics identify the wallet phase and redact ledger identifiers", () => {
   const error = Object.assign(
     new Error(
