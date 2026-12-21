@@ -10,6 +10,7 @@ import {
 import { createWalletLedgerReader } from "@partylayer/sdk";
 import { useAppNetwork } from "@/components/AppNetworkProvider";
 import { appNetworkCaip2 } from "@/lib/app-network";
+import { clientApiError, readJsonBody } from "@/lib/http-json";
 import {
   quoteFromBytes,
   tokenStandardCcFromBytes,
@@ -79,15 +80,12 @@ function withSynchronizer(path: string, synchronizerId: string) {
 
 async function fetchPurchaseContextJson(domainId: string): Promise<PurchaseContext> {
   const response = await fetch(withSynchronizer("/api/purchase-context", domainId));
-  const body = (await response.json()) as
+  const body = (await readJsonBody(response)) as
     | { ok: true; context: PurchaseContext }
-    | { error?: string };
-  if (!response.ok || !("ok" in body) || !body.ok) {
-    throw new Error(
-      "error" in body && body.error
-        ? body.error
-        : "Purchase context unavailable",
-    );
+    | { error?: string }
+    | null;
+  if (!response.ok || !body || !("ok" in body) || !body.ok) {
+    throw new Error(clientApiError(response, body, "Purchase context unavailable"));
   }
   return body.context;
 }
@@ -122,10 +120,11 @@ async function verifyScanTrafficIncrease(options: {
       cache: "no-store",
     });
     if (!response.ok) return false;
-    const body = (await response.json()) as {
+    const body = (await readJsonBody(response)) as {
       ok?: boolean;
       members?: Array<{ memberId?: string; totalLimit?: number }>;
-    };
+    } | null;
+    if (!body) return false;
     if (!body.ok || !Array.isArray(body.members)) return false;
     const member =
       body.members.find((row) => row.memberId === options.memberId) ??
@@ -348,14 +347,13 @@ export function useTrafficPurchase({
           withSynchronizer("/api/purchase/path-status", domainId),
           { headers },
         );
-        const body = (await response.json()) as
+        const body = (await readJsonBody(response)) as
           | PathStatusResponse
-          | { error?: string };
-        if (!response.ok || !("ok" in body) || !body.ok) {
+          | { error?: string }
+          | null;
+        if (!response.ok || !body || !("ok" in body) || !body.ok) {
           throw new Error(
-            "error" in body && body.error
-              ? body.error
-              : "Purchase path status unavailable",
+            clientApiError(response, body, "Purchase path status unavailable"),
           );
         }
         if (!cancelled) {
@@ -609,7 +607,7 @@ export function useTrafficPurchase({
             inputHoldingCids,
           }),
         });
-        const tcBody = (await tcResponse.json()) as
+        const tcBody = (await readJsonBody(tcResponse)) as
           | {
               ok: true;
               receiverPartyId: string;
@@ -617,12 +615,11 @@ export function useTrafficPurchase({
               choiceArguments: TransferFactoryChoiceArguments;
               ccAmount: number;
             }
-          | { error?: string };
-        if (!tcResponse.ok || !("ok" in tcBody) || !tcBody.ok) {
+          | { error?: string }
+          | null;
+        if (!tcResponse.ok || !tcBody || !("ok" in tcBody) || !tcBody.ok) {
           throw new Error(
-            "error" in tcBody && tcBody.error
-              ? tcBody.error
-              : "Transfer context failed",
+            clientApiError(tcResponse, tcBody, "Transfer context failed"),
           );
         }
         if (tcBody.ccAmount !== (chargedCc ?? priced.cc)) {

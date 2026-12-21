@@ -1,4 +1,5 @@
 import { isCantonUpdateId } from "@partylayer/core";
+import { readJsonBody } from "@/lib/http-json";
 import { isRecord } from "@/lib/json-guards";
 
 export type TokenStandardConfirmationRequest = {
@@ -160,7 +161,8 @@ export const checkPurchaseConfirmationOnce = async (
       signal: options.signal,
     });
     if (response.ok) {
-      const body = (await response.json()) as { updateId?: unknown };
+      const body = (await readJsonBody(response)) as { updateId?: unknown } | null;
+      if (!body) return null;
       if (typeof body.updateId === "string" && isCantonUpdateId(body.updateId)) {
         return body.updateId;
       }
