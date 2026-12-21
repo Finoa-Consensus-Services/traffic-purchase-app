@@ -9,8 +9,10 @@ import {
 } from "@partylayer/core";
 import { JSON_RPC_ERRORS, ProviderRpcError, RPC_ERRORS } from "@partylayer/provider";
 import {
+  isLedgerRateLimitError,
   isLedgerReadTimeout,
   isUnsupportedWalletOperation,
+  shouldContinueAcsFallback,
   messageForProviderError,
   messageForTxFailure,
   providerFailureDiagnostic,
@@ -119,6 +121,24 @@ test("isUnsupportedWalletOperation detects unsupportedMethod code and message ke
     false,
   );
   assert.equal(isUnsupportedWalletOperation(null), false);
+});
+
+test("ledger ACS fallbacks stop on Loop rate limits and continue on format errors", () => {
+  const rateLimit = Object.assign(new Error("Ledger access unavailable"), {
+    code: "TRANSPORT_ERROR",
+    cause: Object.assign(new Error("Ledger access unavailable"), { code: -32005 }),
+  });
+  assert.equal(isLedgerRateLimitError(rateLimit), true);
+  assert.equal(shouldContinueAcsFallback(rateLimit), false);
+  assert.equal(shouldContinueAcsFallback(new Error("eventFormat required")), true);
+  assert.equal(
+    shouldContinueAcsFallback(new Error("Unexpected active-contracts fields")),
+    true,
+  );
+  assert.equal(
+    shouldContinueAcsFallback(new Error("Ledger access unavailable")),
+    false,
+  );
 });
 
 test("provider diagnostics identify the wallet phase and redact ledger identifiers", () => {

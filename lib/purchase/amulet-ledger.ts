@@ -1,5 +1,6 @@
 import type { LedgerApiParams } from "@partylayer/core";
 import { parseLedgerApiResponse, readLedgerOffset } from "@partylayer/sdk";
+import { shouldContinueAcsFallback } from "@/lib/dapp/errors";
 import { isRecord, readNumber } from "@/lib/json-guards";
 
 /** Parse Canton Coin / decimal string amounts from ledger or Scan payloads. */
@@ -262,33 +263,59 @@ function templateFilterCumulative(templateId: string): Record<string, unknown>[]
   ];
 }
 
-function buildAmuletTemplateOnlyBodies(
+function combinedAmuletCumulative(): Record<string, unknown>[] {
+  return [
+    ...interfaceFilterCumulative(HOLDING_INTERFACE_ID),
+    ...interfaceFilterCumulative(HOLDING_INTERFACE_ID_V2),
+    ...AMULET_TEMPLATE_IDS.flatMap((templateId) => templateFilterCumulative(templateId)),
+  ];
+}
+
+function combinedTemplateCumulative(): Record<string, unknown>[] {
+  return AMULET_TEMPLATE_IDS.flatMap((templateId) => templateFilterCumulative(templateId));
+}
+
+function currentAcsBody(
   partyId: string,
   activeAtOffset: number,
-): Record<string, unknown>[] {
-  const current = AMULET_TEMPLATE_IDS.map((templateId) => ({
+  cumulative: Record<string, unknown>[],
+): Record<string, unknown> {
+  return {
     eventFormat: {
       filtersByParty: {
-        [partyId]: {
-          cumulative: templateFilterCumulative(templateId),
-        },
+        [partyId]: { cumulative },
       },
       verbose: true,
     },
     activeAtOffset,
-  }));
-  const deprecated = AMULET_TEMPLATE_IDS.map((templateId) => ({
+  };
+}
+
+function deprecatedAcsBody(
+  partyId: string,
+  activeAtOffset: number,
+  cumulative: Record<string, unknown>[],
+): Record<string, unknown> {
+  return {
     filter: {
       filtersByParty: {
-        [partyId]: {
-          cumulative: templateFilterCumulative(templateId),
-        },
+        [partyId]: { cumulative },
       },
     },
     verbose: true,
     activeAtOffset,
-  }));
-  return [...current, ...deprecated];
+  };
+}
+
+function buildAmuletTemplateOnlyBodies(
+  partyId: string,
+  activeAtOffset: number,
+): Record<string, unknown>[] {
+  const cumulative = combinedTemplateCumulative();
+  return [
+    currentAcsBody(partyId, activeAtOffset, cumulative),
+    deprecatedAcsBody(partyId, activeAtOffset, cumulative),
+  ];
 }
 
 /** ACS request bodies for the ledger client. */
@@ -296,93 +323,17 @@ function buildActiveContractsBodies(
   partyId: string,
   activeAtOffset: number,
 ): Record<string, unknown>[] {
-  const bodies: Record<string, unknown>[] = [];
-
-  // Canton 3.6+ and Loop require eventFormat. Try every current-format query
-  // before deprecated bodies so a strict wallet never sees an avoidable error.
-  for (const interfaceId of [HOLDING_INTERFACE_ID, HOLDING_INTERFACE_ID_V2]) {
-    bodies.push({
-      eventFormat: {
-        filtersByParty: {
-          [partyId]: {
-            cumulative: interfaceFilterCumulative(interfaceId),
-          },
-        },
-        verbose: true,
-      },
-      activeAtOffset,
-    });
-  }
-
-  for (const templateId of AMULET_TEMPLATE_IDS) {
-    bodies.push({
-      eventFormat: {
-        filtersByParty: {
-          [partyId]: {
-            cumulative: templateFilterCumulative(templateId),
-          },
-        },
-        verbose: true,
-      },
-      activeAtOffset,
-    });
-  }
-
-  bodies.push({
-    eventFormat: {
-      filtersByParty: {
-        [partyId]: {
-          cumulative: wildcardFilterCumulative(),
-        },
-      },
-      verbose: true,
-    },
-    activeAtOffset,
-  });
-
-  // Retain deprecated requests only as a compatibility fallback for older
-  // wallets/participants. Loop rejects these top-level fields.
-  for (const interfaceId of [HOLDING_INTERFACE_ID, HOLDING_INTERFACE_ID_V2]) {
-    bodies.push({
-      filter: {
-        filtersByParty: {
-          [partyId]: {
-            cumulative: interfaceFilterCumulative(interfaceId),
-          },
-        },
-      },
-      verbose: true,
-      activeAtOffset,
-    });
-  }
-
-  for (const templateId of AMULET_TEMPLATE_IDS) {
-    bodies.push({
-      filter: {
-        filtersByParty: {
-          [partyId]: {
-            cumulative: templateFilterCumulative(templateId),
-          },
-        },
-      },
-      verbose: true,
-      activeAtOffset,
-    });
-  }
-
-  bodies.push({
-    filter: {
-      filtersByParty: {
-        [partyId]: {
-          cumulative: wildcardFilterCumulative(),
-        },
-      },
-    },
-    verbose: true,
-    activeAtOffset,
-  });
-
-  return bodies;
+  const specific = combinedAmuletCumulative();
+  const wildcard = wildcardFilterCumulative();
+  // Canton 3.6+ and Loop require eventFormat. One combined current-format query
+  // covers Holding V1/V2 and Amulet templates. Wildcard and deprecated bodies
+  // stay as compatibility fallbacks only.
+  return [
+    currentAcsBody(partyId, activeAtOffset, specific),
+    currentAcsBody(partyId, activeAtOffset, wildcard),
+    deprecatedAcsBody(partyId, activeAtOffset, specific),
+    deprecatedAcsBody(partyId, activeAtOffset, wildcard),
+  ];
 }
 
 async function listAmuletHoldingsFromBodies(
@@ -392,7 +343,12 @@ async function listAmuletHoldingsFromBodies(
   let successfulResponses = 0;
   let lastError: unknown = null;
   let lastCurrentFormatError: unknown = null;
+  let currentFormatSucceeded = false;
   for (const body of bodies) {
+    const currentFormat = "eventFormat" in body;
+    if (!currentFormat && currentFormatSucceeded) {
+      continue;
+    }
     let rows: unknown[];
     try {
       const response = await ledgerApi({
@@ -402,10 +358,16 @@ async function listAmuletHoldingsFromBodies(
       });
       rows = flattenAcsRows(response);
       successfulResponses += 1;
+      if (currentFormat) {
+        currentFormatSucceeded = true;
+      }
     } catch (error) {
       lastError = error;
-      if ("eventFormat" in body) {
+      if (currentFormat) {
         lastCurrentFormatError = error;
+      }
+      if (!shouldContinueAcsFallback(error)) {
+        throw error;
       }
       continue;
     }

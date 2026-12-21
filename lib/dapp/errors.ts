@@ -233,6 +233,67 @@ export function messageForTxFailure(reason?: string): string {
   return "The transaction failed in your wallet.";
 }
 
+/** Loop maps HTTP 429 on ledger-api to CIP-0103 `-32005`. */
+export function isLedgerRateLimitError(error: unknown): boolean {
+  if (rpcCodeFromProviderError(error) === JSON_RPC_ERRORS.RATE_LIMIT_EXCEEDED) {
+    return true;
+  }
+  const message =
+    error &&
+    typeof error === "object" &&
+    typeof (error as { message?: unknown }).message === "string"
+      ? (error as { message: string }).message
+      : "";
+  if (/\b429\b/.test(message) || /limit exceeded/i.test(message)) {
+    return true;
+  }
+  const cause =
+    error && typeof error === "object" ? (error as { cause?: unknown }).cause : undefined;
+  return cause !== undefined && cause !== error ? isLedgerRateLimitError(cause) : false;
+}
+
+/**
+ * ACS fallbacks exist for request-shape mismatches. Transport, auth, and
+ * rate-limit failures will not succeed on the next filter, and retrying them
+ * burns wallet ledger quota.
+ */
+export function shouldContinueAcsFallback(error: unknown): boolean {
+  if (isLedgerRateLimitError(error)) {
+    return false;
+  }
+  if (isUnsupportedWalletOperation(error)) {
+    return true;
+  }
+  const code = rpcCodeFromProviderError(error);
+  if (code === JSON_RPC_ERRORS.INVALID_PARAMS) {
+    return true;
+  }
+  const message = collectProviderErrorMessages(error).toLowerCase();
+  return (
+    message.includes("eventformat") ||
+    message.includes("active-contracts fields") ||
+    message.includes("unexpected active-contracts") ||
+    message.includes("deprecated") ||
+    message.includes("unknown field") ||
+    message.includes("invalid param")
+  );
+}
+
+function collectProviderErrorMessages(error: unknown): string {
+  if (!error || typeof error !== "object") {
+    return typeof error === "string" ? error : "";
+  }
+  const message =
+    typeof (error as { message?: unknown }).message === "string"
+      ? (error as { message: string }).message
+      : "";
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause && cause !== error) {
+    return `${message} ${collectProviderErrorMessages(cause)}`.trim();
+  }
+  return message;
+}
+
 /** A ledger read timing out is not a stuck wallet session. */
 export function isLedgerReadTimeout(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;

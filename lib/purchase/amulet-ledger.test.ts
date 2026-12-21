@@ -137,7 +137,9 @@ test("listAmuletHoldings queries Holding V2 and skips locked rows", async () => 
     ["unlocked-v2"],
   );
   assert.equal(holdings[0]?.amountCc, 4);
-  assert.equal(activeBodies.length, 2);
+  assert.equal(activeBodies.length, 1);
+  assert.equal(JSON.stringify(activeBodies[0]).includes(HOLDING_INTERFACE_ID), true);
+  assert.equal(JSON.stringify(activeBodies[0]).includes(holdingV2), true);
   for (const body of activeBodies) {
     assert.equal("eventFormat" in (body as Record<string, unknown>), true);
     assert.equal("filter" in (body as Record<string, unknown>), false);
@@ -285,6 +287,50 @@ test("listAmuletHoldings uses a wildcard when specific filters return no Canton 
     [["wildcard-amulet", 2.5]],
   );
   assert.equal(JSON.stringify(bodies.at(-1)).includes("WildcardFilter"), true);
+});
+
+test("listAmuletHoldings uses one combined ACS query when the wallet has no Canton Coin", async () => {
+  let activeCalls = 0;
+  const bodies: unknown[] = [];
+  const ledgerApi = async (params: {
+    resource: string;
+    body?: unknown;
+  }): Promise<Record<string, unknown>> => {
+    if (params.resource === "/v2/state/ledger-end") return { offset: 12 };
+    activeCalls += 1;
+    bodies.push(params.body);
+    return { activeContracts: [] };
+  };
+
+  const holdings = await listAmuletHoldings(ledgerApi, "alice::1220");
+  assert.deepEqual(holdings, []);
+  assert.equal(activeCalls, 2);
+  const first = JSON.stringify(bodies[0]);
+  assert.equal(first.includes(HOLDING_INTERFACE_ID), true);
+  assert.equal(
+    first.includes("#splice-api-token-holding-v2:Splice.Api.Token.HoldingV2:Holding"),
+    true,
+  );
+  assert.equal(JSON.stringify(bodies[1]).includes("WildcardFilter"), true);
+});
+
+test("listAmuletHoldings stops after a Loop rate-limit error", async () => {
+  let activeCalls = 0;
+  const rateLimit = Object.assign(new Error("Ledger access unavailable"), {
+    code: "TRANSPORT_ERROR",
+    cause: Object.assign(new Error("Ledger access unavailable"), { code: -32005 }),
+  });
+  const ledgerApi = async (params: { resource: string }): Promise<Record<string, unknown>> => {
+    if (params.resource === "/v2/state/ledger-end") return { offset: 7 };
+    activeCalls += 1;
+    throw rateLimit;
+  };
+
+  await assert.rejects(
+    listAmuletHoldings(ledgerApi, "alice::1220"),
+    /Ledger access unavailable/,
+  );
+  assert.equal(activeCalls, 1);
 });
 
 test("listAmuletHoldings surfaces the wallet error when every ACS request fails", async () => {
