@@ -16,17 +16,17 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@partylayer/core": "0.18.0",
-    "@partylayer/provider": "0.7.2",
-    "@partylayer/react": "3.6.1",
-    "@partylayer/sdk": "0.24.1",
+    "@partylayer/core": "0.19.0",
+    "@partylayer/provider": "0.8.0",
+    "@partylayer/react": "3.6.2",
+    "@partylayer/sdk": "0.25.0",
     "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "overrides": {
     "@partylayer/sdk": {
-      "@partylayer/adapter-walletconnect": "0.5.4-disabled.0",
+      "@partylayer/adapter-walletconnect": "0.5.5-disabled.0",
       "@walletconnect/sign-client": "2.26.0-disabled.0",
       "@walletconnect/types": "2.26.0-disabled.0"
     }

@@ -1,6 +1,9 @@
 import type { LedgerApiParams } from "@partylayer/core";
 import { parseLedgerApiResponse, readLedgerOffset } from "@partylayer/sdk";
-import { shouldContinueAcsFallback } from "@/lib/dapp/errors";
+import {
+  isTransientLedgerReadError,
+  shouldContinueAcsFallback,
+} from "@/lib/dapp/errors";
 import { isRecord, readNumber } from "@/lib/json-guards";
 
 /** Parse Canton Coin / decimal string amounts from ledger or Scan payloads. */
@@ -21,11 +24,6 @@ export const HOLDING_INTERFACE_ID =
 
 const HOLDING_INTERFACE_ID_V2 =
   "#splice-api-token-holding-v2:Splice.Api.Token.HoldingV2:Holding";
-
-const AMULET_TEMPLATE_IDS = [
-  "#splice-amulet:Splice.Amulet:Amulet",
-  "Splice.Amulet:Amulet",
-];
 
 function templateIdString(raw: unknown): string {
   if (typeof raw === "string") {
@@ -263,17 +261,8 @@ function templateFilterCumulative(templateId: string): Record<string, unknown>[]
   ];
 }
 
-function combinedAmuletCumulative(): Record<string, unknown>[] {
-  return [
-    ...interfaceFilterCumulative(HOLDING_INTERFACE_ID),
-    ...interfaceFilterCumulative(HOLDING_INTERFACE_ID_V2),
-    ...AMULET_TEMPLATE_IDS.flatMap((templateId) => templateFilterCumulative(templateId)),
-  ];
-}
-
-function combinedTemplateCumulative(): Record<string, unknown>[] {
-  return AMULET_TEMPLATE_IDS.flatMap((templateId) => templateFilterCumulative(templateId));
-}
+const QUALIFIED_AMULET_TEMPLATE_ID = "#splice-amulet:Splice.Amulet:Amulet";
+const UNQUALIFIED_AMULET_TEMPLATE_ID = "Splice.Amulet:Amulet";
 
 function currentAcsBody(
   partyId: string,
@@ -307,14 +296,25 @@ function deprecatedAcsBody(
   };
 }
 
+type AcsQuerySpec = {
+  body: Record<string, unknown>;
+  kind: "holding-v1" | "holding-v2" | "template" | "wildcard";
+};
+
 function buildAmuletTemplateOnlyBodies(
   partyId: string,
   activeAtOffset: number,
-): Record<string, unknown>[] {
-  const cumulative = combinedTemplateCumulative();
+): AcsQuerySpec[] {
+  // Keep the package-name-qualified template separate from the legacy
+  // unqualified identifier so strict Canton 3.x participants (e.g. MainNet
+  // Loop) never reject the primary request with HTTP 400.
+  const qualified = templateFilterCumulative(QUALIFIED_AMULET_TEMPLATE_ID);
+  const unqualified = templateFilterCumulative(UNQUALIFIED_AMULET_TEMPLATE_ID);
   return [
-    currentAcsBody(partyId, activeAtOffset, cumulative),
-    deprecatedAcsBody(partyId, activeAtOffset, cumulative),
+    { kind: "template", body: currentAcsBody(partyId, activeAtOffset, qualified) },
+    { kind: "template", body: currentAcsBody(partyId, activeAtOffset, unqualified) },
+    { kind: "template", body: deprecatedAcsBody(partyId, activeAtOffset, qualified) },
+    { kind: "template", body: deprecatedAcsBody(partyId, activeAtOffset, unqualified) },
   ];
 }
 
@@ -322,39 +322,48 @@ function buildAmuletTemplateOnlyBodies(
 function buildActiveContractsBodies(
   partyId: string,
   activeAtOffset: number,
-): Record<string, unknown>[] {
-  const specific = combinedAmuletCumulative();
+): AcsQuerySpec[] {
+  const holdingV1 = interfaceFilterCumulative(HOLDING_INTERFACE_ID);
+  const holdingV2 = interfaceFilterCumulative(HOLDING_INTERFACE_ID_V2);
   const wildcard = wildcardFilterCumulative();
-  // Canton 3.6+ and Loop require eventFormat. One combined current-format query
-  // covers Holding V1/V2 and Amulet templates. Wildcard and deprecated bodies
-  // stay as compatibility fallbacks only.
+  // Canton 3.6+ and Loop require eventFormat. Query Holding V1 alone first so
+  // MainNet participants that do not vet Holding V2 or reject unqualified
+  // template IDs succeed on the very first call without HTTP 400. Fall back to
+  // wildcard (which also covers legacy Splice.Amulet contracts) and only query
+  // Holding V2 if the party actually has active contracts that did not parse as
+  // Holding V1 / legacy Amulet.
   return [
-    currentAcsBody(partyId, activeAtOffset, specific),
-    currentAcsBody(partyId, activeAtOffset, wildcard),
-    deprecatedAcsBody(partyId, activeAtOffset, specific),
-    deprecatedAcsBody(partyId, activeAtOffset, wildcard),
+    { kind: "holding-v1", body: currentAcsBody(partyId, activeAtOffset, holdingV1) },
+    { kind: "wildcard", body: currentAcsBody(partyId, activeAtOffset, wildcard) },
+    { kind: "holding-v2", body: currentAcsBody(partyId, activeAtOffset, holdingV2) },
+    { kind: "holding-v1", body: deprecatedAcsBody(partyId, activeAtOffset, holdingV1) },
+    { kind: "wildcard", body: deprecatedAcsBody(partyId, activeAtOffset, wildcard) },
   ];
 }
 
 async function listAmuletHoldingsFromBodies(
   ledgerApi: LedgerApiFn,
-  bodies: Record<string, unknown>[],
+  queries: AcsQuerySpec[],
 ): Promise<AmuletHolding[]> {
   let successfulResponses = 0;
   let lastError: unknown = null;
   let lastCurrentFormatError: unknown = null;
   let currentFormatSucceeded = false;
-  for (const body of bodies) {
+  let confirmedEmptyLedger = false;
+  for (const { body, kind } of queries) {
     const currentFormat = "eventFormat" in body;
     if (!currentFormat && currentFormatSucceeded) {
       continue;
+    }
+    if (confirmedEmptyLedger) {
+      break;
     }
     let rows: unknown[];
     try {
       const response = await ledgerApi({
         requestMethod: "post",
         resource: "/v2/state/active-contracts",
-        body: body as Record<string, unknown>,
+        body,
       });
       rows = flattenAcsRows(response);
       successfulResponses += 1;
@@ -380,6 +389,9 @@ async function listAmuletHoldingsFromBodies(
     }
     if (byCid.size > 0) {
       return [...byCid.values()].sort((a, b) => b.amountCc - a.amountCc);
+    }
+    if (kind === "wildcard" && rows.length === 0) {
+      confirmedEmptyLedger = true;
     }
   }
 
@@ -427,12 +439,73 @@ export function totalAmuletBalanceCc(holdings: AmuletHolding[]): number {
   return total;
 }
 
+export const BALANCE_STALE_TIME_MS = 30_000;
+export const TRANSIENT_BALANCE_RETRY_DELAY_MS = 1_200;
+
+function waitForRetryDelay(delayMs: number, signal?: AbortSignal): Promise<void> {
+  if (delayMs <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export async function fetchAmuletBalanceCc(
   ledgerApi: LedgerApiFn,
   partyId: string,
 ): Promise<{ totalCc: number; holdings: AmuletHolding[] }> {
   const holdings = await listAmuletHoldings(ledgerApi, partyId);
   return { totalCc: totalAmuletBalanceCc(holdings), holdings };
+}
+
+/**
+ * Load Amulet balance with at most one delayed retry for transient non-429
+ * ledger proxy failures (e.g. Loop MainNet returning HTTP 400 or "Ledger access
+ * unavailable" immediately after connect before a manual retry succeeds).
+ */
+export async function fetchAmuletBalanceCcWithRetry(
+  ledgerApi: LedgerApiFn,
+  partyId: string,
+  options: {
+    allowTransientRetry?: boolean;
+    retryDelayMs?: number;
+    signal?: AbortSignal;
+  } = {},
+): Promise<{ totalCc: number; holdings: AmuletHolding[] }> {
+  const {
+    allowTransientRetry = false,
+    retryDelayMs = TRANSIENT_BALANCE_RETRY_DELAY_MS,
+    signal,
+  } = options;
+  try {
+    return await fetchAmuletBalanceCc(ledgerApi, partyId);
+  } catch (error) {
+    if (
+      !allowTransientRetry ||
+      signal?.aborted ||
+      !isTransientLedgerReadError(error)
+    ) {
+      throw error;
+    }
+    await waitForRetryDelay(retryDelayMs, signal);
+    if (signal?.aborted) {
+      throw signal.reason ?? new DOMException("Aborted", "AbortError");
+    }
+    return fetchAmuletBalanceCc(ledgerApi, partyId);
+  }
 }
 
 function selectCidsFromHoldings(

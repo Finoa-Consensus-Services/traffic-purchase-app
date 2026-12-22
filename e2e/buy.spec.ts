@@ -252,7 +252,10 @@ test("other connection methods grow downward without jumping", async ({ page }) 
   await page.setViewportSize({ width: 1280, height: 1400 });
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   const dialog = await openWalletDialog(page);
-  await expect(dialog.getByLabel("Wallet API URL")).not.toBeVisible();
+  const valaButton = dialog.getByRole("button", {
+    name: /^Vala\s+https:\/\/dev\.vala-wallet\.cc\/api\/dapp\/v1$/,
+  });
+  await expect(valaButton).not.toBeVisible();
 
   await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
 
@@ -305,10 +308,12 @@ test("other connection methods grow downward without jumping", async ({ page }) 
     expect(Math.abs(frame.top - motion.before.top)).toBeLessThan(2);
     expect(Math.abs(frame.toggle - motion.before.toggle)).toBeLessThan(2);
   }
-  await expect(dialog.getByLabel("Wallet API URL")).toBeVisible();
+  await expect(valaButton).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Remove Vala" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Add a wallet" })).toBeVisible();
 
   await dialog.getByText("Other connection methods", { exact: true }).click();
-  await expect(dialog.getByLabel("Wallet API URL")).not.toBeVisible();
+  await expect(valaButton).not.toBeVisible();
   await expect
     .poll(async () => {
       const box = await dialog.boundingBox();
@@ -1322,6 +1327,10 @@ test("an added wallet stays after reload and can be removed", async ({ page }) =
   await openBuy(page, [memberFixture(MEMBER_ID)]);
   await acceptAllCookies(page);
   const dialog = await openLegacyWallets(page);
+  const valaName = /^Vala\s+https:\/\/dev\.vala-wallet\.cc\/api\/dapp\/v1$/;
+  await expect(dialog.getByRole("button", { name: valaName })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Remove Vala" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Add a wallet" }).click();
   await dialog.getByLabel("Wallet label").fill("Custom");
   await dialog.getByLabel("Wallet API URL").fill("https://wallet.example/api/dapp/v1");
   await dialog.getByRole("button", { name: "Add wallet" }).click();
@@ -1332,6 +1341,7 @@ test("an added wallet stays after reload and can be removed", async ({ page }) =
   await page.reload();
   await expect(page.getByRole("button", { name: "Find" })).toBeEnabled();
   const reopened = await openLegacyWallets(page);
+  await expect(reopened.getByRole("button", { name: valaName })).toBeVisible();
   await expect(reopened.getByRole("button", { name: customName })).toBeVisible();
   await expect(reopened.getByText("https://wallet.example/api/dapp/v1")).toBeVisible();
 
@@ -1341,7 +1351,8 @@ test("an added wallet stays after reload and can be removed", async ({ page }) =
   await page.reload();
   await expect(page.getByRole("button", { name: "Find" })).toBeEnabled();
   const cleared = await openLegacyWallets(page);
-  await expect(cleared.getByLabel("Wallet API URL")).toBeVisible();
+  await expect(cleared.getByRole("button", { name: valaName })).toBeVisible();
+  await expect(cleared.getByRole("button", { name: "Add a wallet" })).toBeVisible();
   await expect(cleared.getByRole("button", { name: /Custom/ })).toHaveCount(0);
 });
 
@@ -1559,6 +1570,12 @@ test("cookie consent keeps strictly necessary checked, gates preferences, and cl
   expect(await page.evaluate(() => document.cookie)).not.toContain("traffic-purchase-validators=");
 
   const walletDialog = await openLegacyWallets(page);
+  await expect(
+    walletDialog.getByRole("button", {
+      name: /^Vala\s+https:\/\/dev\.vala-wallet\.cc\/api\/dapp\/v1$/,
+    }),
+  ).toBeVisible();
+  await walletDialog.getByRole("button", { name: "Add a wallet" }).click();
   await walletDialog.getByLabel("Wallet label").fill("Custom");
   await walletDialog.getByLabel("Wallet API URL").fill("https://wallet.example/api/dapp/v1");
   await walletDialog.getByRole("button", { name: "Add wallet" }).click();
@@ -1589,6 +1606,7 @@ test("cookie consent keeps strictly necessary checked, gates preferences, and cl
   expect(await page.evaluate(() => document.cookie)).toContain("traffic-purchase-validators=");
 
   const walletDialogEnabled = await openLegacyWallets(page);
+  await walletDialogEnabled.getByRole("button", { name: "Add a wallet" }).click();
   await walletDialogEnabled.getByLabel("Wallet label").fill("Custom");
   await walletDialogEnabled
     .getByLabel("Wallet API URL")

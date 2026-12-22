@@ -186,7 +186,9 @@ export function providerFailureDiagnostic(
   const walletName =
     walletId === "loop"
       ? "Loop"
-      : walletId === "vala"
+      : walletId === "vala" ||
+          walletId.startsWith("remote:vala-") ||
+          walletId.startsWith("remote:dev-vala-")
         ? "Vala"
         : walletId === "console"
           ? "Console"
@@ -253,9 +255,10 @@ export function isLedgerRateLimitError(error: unknown): boolean {
 }
 
 /**
- * ACS fallbacks exist for request-shape mismatches. Transport, auth, and
- * rate-limit failures will not succeed on the next filter, and retrying them
- * burns wallet ledger quota.
+ * ACS fallbacks exist for request-shape and filter mismatches (including Canton
+ * HTTP 400 rejections of unvetted package names or legacy filters). Transport,
+ * auth, and rate-limit failures will not succeed on the next filter, and
+ * retrying them burns wallet ledger quota.
  */
 export function shouldContinueAcsFallback(error: unknown): boolean {
   if (isLedgerRateLimitError(error)) {
@@ -270,6 +273,10 @@ export function shouldContinueAcsFallback(error: unknown): boolean {
   }
   const message = collectProviderErrorMessages(error).toLowerCase();
   return (
+    /\bhttp\s*400\b/.test(message) ||
+    /\bstatus\s*400\b/.test(message) ||
+    message.includes("invalid_argument") ||
+    message.includes("package_name_not_found") ||
     message.includes("eventformat") ||
     message.includes("active-contracts fields") ||
     message.includes("unexpected active-contracts") ||
@@ -277,6 +284,68 @@ export function shouldContinueAcsFallback(error: unknown): boolean {
     message.includes("unknown field") ||
     message.includes("invalid param")
   );
+}
+
+/**
+ * Transient ledger proxy errors (e.g. Loop MainNet returning HTTP 400 or
+ * "Ledger access unavailable" immediately after connect/submit) that often
+ * succeed on a single delayed retry. Excludes 429 rate-limit responses so
+ * automatic retries never amplify rate limits.
+ */
+export function isTransientLedgerReadError(error: unknown): boolean {
+  if (isLedgerRateLimitError(error)) {
+    return false;
+  }
+  const code = rpcCodeFromProviderError(error);
+  if (
+    code === RPC_ERRORS.USER_REJECTED ||
+    code === RPC_ERRORS.UNAUTHORIZED ||
+    code === RPC_ERRORS.DISCONNECTED ||
+    code === RPC_ERRORS.CHAIN_DISCONNECTED
+  ) {
+    return false;
+  }
+  const message = collectProviderErrorMessages(error).toLowerCase();
+  return (
+    /\bhttp\s*400\b/.test(message) ||
+    message.includes("ledger access unavailable") ||
+    message.includes("ledger request failed")
+  );
+}
+
+/**
+ * Ledger API calls in this app handle and display their own errors (balance
+ * card / purchase panel) or recover via fallbacks. Only session-fatal errors
+ * from `ledgerApi` should surface on the top-level wallet connection banner.
+ */
+export function isRecoverableLedgerApiError(error: unknown): boolean {
+  if (isLedgerReadTimeout(error)) {
+    return true;
+  }
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const details = asRecord(asRecord(error)?.details);
+  if (details?.phase !== "ledgerApi") {
+    return false;
+  }
+  const code = errorCode(error);
+  if (
+    code === "SESSION_EXPIRED" ||
+    code === "ORIGIN_NOT_ALLOWED" ||
+    code === "NETWORK_MISMATCH"
+  ) {
+    return false;
+  }
+  const rpcCode = rpcCodeFromProviderError(error);
+  if (
+    rpcCode === RPC_ERRORS.UNAUTHORIZED ||
+    rpcCode === RPC_ERRORS.DISCONNECTED ||
+    rpcCode === RPC_ERRORS.CHAIN_DISCONNECTED
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function collectProviderErrorMessages(error: unknown): string {

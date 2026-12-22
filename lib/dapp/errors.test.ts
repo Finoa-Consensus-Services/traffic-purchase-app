@@ -11,6 +11,8 @@ import { JSON_RPC_ERRORS, ProviderRpcError, RPC_ERRORS } from "@partylayer/provi
 import {
   isLedgerRateLimitError,
   isLedgerReadTimeout,
+  isRecoverableLedgerApiError,
+  isTransientLedgerReadError,
   isUnsupportedWalletOperation,
   shouldContinueAcsFallback,
   messageForProviderError,
@@ -123,13 +125,18 @@ test("isUnsupportedWalletOperation detects unsupportedMethod code and message ke
   assert.equal(isUnsupportedWalletOperation(null), false);
 });
 
-test("ledger ACS fallbacks stop on Loop rate limits and continue on format errors", () => {
+test("ledger ACS fallbacks stop on Loop rate limits and continue on format/HTTP 400 errors", () => {
   const rateLimit = Object.assign(new Error("Ledger access unavailable"), {
     code: "TRANSPORT_ERROR",
     cause: Object.assign(new Error("Ledger access unavailable"), { code: -32005 }),
   });
+  const http400 = Object.assign(new Error("Ledger returned HTTP 400"), {
+    code: "TRANSPORT_ERROR",
+  });
   assert.equal(isLedgerRateLimitError(rateLimit), true);
   assert.equal(shouldContinueAcsFallback(rateLimit), false);
+  assert.equal(shouldContinueAcsFallback(http400), true);
+  assert.equal(shouldContinueAcsFallback(new Error("PACKAGE_NAME_NOT_FOUND")), true);
   assert.equal(shouldContinueAcsFallback(new Error("eventFormat required")), true);
   assert.equal(
     shouldContinueAcsFallback(new Error("Unexpected active-contracts fields")),
@@ -139,6 +146,44 @@ test("ledger ACS fallbacks stop on Loop rate limits and continue on format error
     shouldContinueAcsFallback(new Error("Ledger access unavailable")),
     false,
   );
+});
+
+test("transient ledger read retry excludes rate limits and session failures", () => {
+  const http400 = Object.assign(new Error("Ledger returned HTTP 400"), {
+    code: "TRANSPORT_ERROR",
+  });
+  const unavailable = Object.assign(new Error("Ledger access unavailable"), {
+    code: "TRANSPORT_ERROR",
+    cause: Object.assign(new Error("Ledger access unavailable"), { code: -32002 }),
+  });
+  const rateLimit = Object.assign(new Error("Ledger access unavailable"), {
+    code: "TRANSPORT_ERROR",
+    cause: Object.assign(new Error("Ledger access unavailable"), { code: -32005 }),
+  });
+  const disconnected = new ProviderRpcError("gone", RPC_ERRORS.DISCONNECTED);
+
+  assert.equal(isTransientLedgerReadError(http400), true);
+  assert.equal(isTransientLedgerReadError(unavailable), true);
+  assert.equal(isTransientLedgerReadError(rateLimit), false);
+  assert.equal(isTransientLedgerReadError(disconnected), false);
+});
+
+test("recoverable ledgerApi errors do not poison the top-level wallet banner", () => {
+  const ledgerTransport = Object.assign(new Error("Ledger returned HTTP 400"), {
+    code: "TRANSPORT_ERROR",
+    details: { phase: "ledgerApi", walletId: "loop" },
+  });
+  const ledgerExpired = Object.assign(new SessionExpiredError("s-1"), {
+    details: { phase: "ledgerApi", walletId: "loop" },
+  });
+  const submitTransport = Object.assign(new Error("Submission failed"), {
+    code: "TRANSPORT_ERROR",
+    details: { phase: "submitTransaction", walletId: "loop" },
+  });
+
+  assert.equal(isRecoverableLedgerApiError(ledgerTransport), true);
+  assert.equal(isRecoverableLedgerApiError(ledgerExpired), false);
+  assert.equal(isRecoverableLedgerApiError(submitTransport), false);
 });
 
 test("provider diagnostics identify the wallet phase and redact ledger identifiers", () => {
