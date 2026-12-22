@@ -6,6 +6,7 @@ import test from "node:test";
 import {
   amuletAmountFromContract,
   assertInputAmuletCidsActive,
+  fetchAmuletBalanceCcWithRetry,
   formatInsufficientAmuletBalance,
   HOLDING_INTERFACE_ID,
   listAmuletHoldings,
@@ -72,7 +73,7 @@ test("formatInsufficientAmuletBalance is readable", () => {
   assert.match(msg, /3\.4560 CC/);
 });
 
-test("listAmuletHoldings queries Holding V2 and skips locked rows", async () => {
+test("listAmuletHoldings queries Holding V1 alone first and falls back to Holding V2 when wildcard returns unparsed rows", async () => {
   const holdingV2 =
     "#splice-api-token-holding-v2:Splice.Api.Token.HoldingV2:Holding";
   const activeBodies: unknown[] = [];
@@ -84,9 +85,29 @@ test("listAmuletHoldings queries Holding V2 and skips locked rows", async () => 
       return { offset: 50 };
     }
     activeBodies.push(params.body);
+    const serialized = JSON.stringify(params.body);
     if (
       params.resource === "/v2/state/active-contracts" &&
-      JSON.stringify(params.body).includes(holdingV2)
+      serialized.includes("WildcardFilter")
+    ) {
+      // Real ledger returns non-empty active contracts without HoldingV2 interface views.
+      return [
+        {
+          contractEntry: {
+            JsActiveContract: {
+              createdEvent: {
+                contractId: "unlocked-v2",
+                templateId: "#custom-token:Custom.Token:HoldingV2Only",
+                createArgument: {},
+              },
+            },
+          },
+        },
+      ] as unknown as Record<string, unknown>;
+    }
+    if (
+      params.resource === "/v2/state/active-contracts" &&
+      serialized.includes(holdingV2)
     ) {
       return [
         {
@@ -137,9 +158,13 @@ test("listAmuletHoldings queries Holding V2 and skips locked rows", async () => 
     ["unlocked-v2"],
   );
   assert.equal(holdings[0]?.amountCc, 4);
-  assert.equal(activeBodies.length, 1);
-  assert.equal(JSON.stringify(activeBodies[0]).includes(HOLDING_INTERFACE_ID), true);
-  assert.equal(JSON.stringify(activeBodies[0]).includes(holdingV2), true);
+  assert.equal(activeBodies.length, 3);
+  const first = JSON.stringify(activeBodies[0]);
+  assert.equal(first.includes(HOLDING_INTERFACE_ID), true);
+  assert.equal(first.includes(holdingV2), false);
+  assert.equal(first.includes("Splice.Amulet:Amulet"), false);
+  assert.equal(JSON.stringify(activeBodies[1]).includes("WildcardFilter"), true);
+  assert.equal(JSON.stringify(activeBodies[2]).includes(holdingV2), true);
   for (const body of activeBodies) {
     assert.equal("eventFormat" in (body as Record<string, unknown>), true);
     assert.equal("filter" in (body as Record<string, unknown>), false);
@@ -289,7 +314,7 @@ test("listAmuletHoldings uses a wildcard when specific filters return no Canton 
   assert.equal(JSON.stringify(bodies.at(-1)).includes("WildcardFilter"), true);
 });
 
-test("listAmuletHoldings uses one combined ACS query when the wallet has no Canton Coin", async () => {
+test("listAmuletHoldings avoids Holding V2 and unqualified templates on empty MainNet wallets", async () => {
   let activeCalls = 0;
   const bodies: unknown[] = [];
   const ledgerApi = async (params: {
@@ -309,9 +334,104 @@ test("listAmuletHoldings uses one combined ACS query when the wallet has no Cant
   assert.equal(first.includes(HOLDING_INTERFACE_ID), true);
   assert.equal(
     first.includes("#splice-api-token-holding-v2:Splice.Api.Token.HoldingV2:Holding"),
-    true,
+    false,
   );
+  assert.equal(first.includes("Splice.Amulet:Amulet"), false);
   assert.equal(JSON.stringify(bodies[1]).includes("WildcardFilter"), true);
+});
+
+test("listAmuletHoldings falls back to wildcard when MainNet Loop returns HTTP 400 on interface filter", async () => {
+  const bodies: unknown[] = [];
+  const ledgerApi = async (params: {
+    resource: string;
+    body?: unknown;
+  }): Promise<Record<string, unknown>> => {
+    if (params.resource === "/v2/state/ledger-end") return { offset: 77 };
+    bodies.push(params.body);
+    if (bodies.length === 1) {
+      throw Object.assign(new Error("Ledger returned HTTP 400"), {
+        code: "TRANSPORT_ERROR",
+      });
+    }
+    return {
+      activeContracts: [
+        {
+          contractEntry: {
+            JsActiveContract: {
+              createdEvent: {
+                contractId: "cid-after-400",
+                templateId: "#splice-amulet:Splice.Amulet:Amulet",
+                createArgument: { amount: { initialAmount: "19.5" } },
+              },
+            },
+          },
+        },
+      ],
+    };
+  };
+
+  const holdings = await listAmuletHoldings(ledgerApi, "alice::1220");
+  assert.deepEqual(holdings, [{ contractId: "cid-after-400", amountCc: 19.5 }]);
+  assert.equal(bodies.length, 2);
+  assert.equal(JSON.stringify(bodies[1]).includes("WildcardFilter"), true);
+});
+
+test("fetchAmuletBalanceCcWithRetry retries once on transient HTTP 400 / unavailable and never retries 429", async () => {
+  let attempts = 0;
+  const recoveringApi = async (params: { resource: string }) => {
+    if (params.resource === "/v2/state/ledger-end") {
+      attempts += 1;
+      if (attempts === 1) {
+        throw Object.assign(new Error("Ledger returned HTTP 400"), {
+          code: "TRANSPORT_ERROR",
+        });
+      }
+      return { offset: 15 };
+    }
+    return {
+      activeContracts: [
+        {
+          createdEvent: {
+            contractId: "cid-recovered",
+            interfaceViews: [
+              {
+                interfaceId: HOLDING_INTERFACE_ID,
+                viewValue: {
+                  instrumentId: { admin: "dso", id: "Amulet" },
+                  amount: "88.25",
+                  lock: null,
+                },
+              },
+            ],
+          },
+        },
+      ],
+    };
+  };
+
+  const recovered = await fetchAmuletBalanceCcWithRetry(recoveringApi, "alice::1220", {
+    allowTransientRetry: true,
+    retryDelayMs: 0,
+  });
+  assert.equal(attempts, 2);
+  assert.equal(recovered.totalCc, 88.25);
+
+  let rateLimitedCalls = 0;
+  const rateLimitedApi = async () => {
+    rateLimitedCalls += 1;
+    throw Object.assign(new Error("Ledger access unavailable"), {
+      code: "TRANSPORT_ERROR",
+      cause: Object.assign(new Error("Ledger access unavailable"), { code: -32005 }),
+    });
+  };
+  await assert.rejects(
+    fetchAmuletBalanceCcWithRetry(rateLimitedApi, "alice::1220", {
+      allowTransientRetry: true,
+      retryDelayMs: 0,
+    }),
+    /Ledger access unavailable/,
+  );
+  assert.equal(rateLimitedCalls, 1);
 });
 
 test("listAmuletHoldings stops after a Loop rate-limit error", async () => {

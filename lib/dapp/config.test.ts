@@ -4,6 +4,7 @@ import { createTransactionJournal } from "@partylayer/react/journal";
 import {
   buildAdditionalPartyLayerAdapters,
   createSavedRemoteWalletAdapter,
+  defaultRemoteWallets,
   remoteWalletAdapterId,
 } from "./config";
 
@@ -23,7 +24,19 @@ test("createSavedRemoteWalletAdapter builds a Devnet PartyLayer remote adapter",
   assert.equal(adapter.name, "Custom Remote");
 });
 
-test("buildAdditionalPartyLayerAdapters includes Console and env remote presets", () => {
+test("defaultRemoteWallets includes Vala for MainNet, DevNet, and TestNet", () => {
+  assert.deepEqual(defaultRemoteWallets("mainnet"), [
+    { label: "Vala", dappApiUrl: "https://vala-wallet.cc/api/dapp/v1" },
+  ]);
+  assert.deepEqual(defaultRemoteWallets("devnet"), [
+    { label: "Vala", dappApiUrl: "https://dev.vala-wallet.cc/api/dapp/v1" },
+  ]);
+  assert.deepEqual(defaultRemoteWallets("testnet"), [
+    { label: "Vala", dappApiUrl: "https://dev.vala-wallet.cc/api/dapp/v1" },
+  ]);
+});
+
+test("buildAdditionalPartyLayerAdapters includes Console, default Vala remote adapter, and env presets", () => {
   const prevGateway = process.env.NEXT_PUBLIC_WALLET_GATEWAY_URL;
   const prevPresets = process.env.NEXT_PUBLIC_WALLET_PRESETS;
   try {
@@ -32,12 +45,16 @@ test("buildAdditionalPartyLayerAdapters includes Console and env remote presets"
       { label: "Preset Wallet", dappApiUrl: "https://preset.example/api/dapp/v1" },
       // Duplicate of gateway URL should be deduplicated
       { label: "Dup Gateway", dappApiUrl: "https://gateway.example/api/dapp/v1/" },
+      // Duplicate of default Vala URL should be deduplicated
+      { label: "Vala dup", dappApiUrl: "https://vala-wallet.cc/api/dapp/v1/" },
     ]);
 
-    const adapters = buildAdditionalPartyLayerAdapters();
+    const adapters = buildAdditionalPartyLayerAdapters("mainnet");
     const ids = adapters.map((adapter) => String(adapter.walletId));
     assert.equal(ids[0], "console");
-    assert.equal(ids.length, 3);
+    assert.equal(ids.length, 4);
+    assert.ok(!ids.includes("vala"));
+    assert.ok(ids.includes(remoteWalletAdapterId("https://vala-wallet.cc/api/dapp/v1")));
     assert.ok(ids.includes(remoteWalletAdapterId("https://gateway.example/api/dapp/v1")));
     assert.ok(ids.includes(remoteWalletAdapterId("https://preset.example/api/dapp/v1")));
   } finally {

@@ -29,10 +29,11 @@ import {
 import { dappLog, dappWarn } from "@/lib/dapp/client-log";
 import {
   createSavedRemoteWalletAdapter,
+  defaultRemoteWallets,
   remoteWalletAdapterId,
 } from "@/lib/dapp/config";
 import {
-  isLedgerReadTimeout,
+  isRecoverableLedgerApiError,
   messageForProviderError,
   phaseFromProviderError,
   providerFailureDiagnostic,
@@ -162,10 +163,13 @@ export function DappProvider({ children }: { children: ReactNode }) {
   const recognizedSession =
     previewCc === null && rawSession && !rawSession.networkMismatch ? rawSession : null;
 
-  // Listen for PartyLayer client errors (ignoring benign ledger read timeouts).
+  // Listen for PartyLayer client errors. Ledger API read failures are handled
+  // directly by their callers (balance card / purchase panel / confirmation
+  // fallbacks), so only session-fatal or non-ledgerApi errors belong on the
+  // top-level wallet banner.
   useEffect(() => {
     return client.on("error", (event) => {
-      if (event.type !== "error" || isLedgerReadTimeout(event.error)) return;
+      if (event.type !== "error") return;
       const err = event.error as Error & { details?: Record<string, unknown> };
       const details =
         typeof err.details === "object" && err.details !== null ? err.details : null;
@@ -180,6 +184,7 @@ export function DappProvider({ children }: { children: ReactNode }) {
         event.error,
       );
       dappWarn("wallet", "PartyLayer error", { walletId, message: diagnostic.summary });
+      if (isRecoverableLedgerApiError(event.error)) return;
       setError(diagnostic.summary);
     });
   }, [client, recognizedSession]);
@@ -240,6 +245,12 @@ export function DappProvider({ children }: { children: ReactNode }) {
   const wallets = useMemo<WalletChoice[]>(() => {
     const seen = new Set<string>();
     const list: WalletChoice[] = [];
+    for (const wallet of defaultRemoteWallets(appNetwork)) {
+      const key = walletUrlKey(wallet.dappApiUrl);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      list.push(toWalletChoice(wallet, false));
+    }
     for (const wallet of savedWallets) {
       const key = walletUrlKey(wallet.dappApiUrl);
       if (!key || seen.has(key)) continue;
@@ -253,7 +264,7 @@ export function DappProvider({ children }: { children: ReactNode }) {
       list.push(toWalletChoice(wallet, false));
     }
     return list;
-  }, [ephemeralWallets, savedWallets]);
+  }, [appNetwork, ephemeralWallets, savedWallets]);
 
   const connectWallet = useCallback(
     async (walletId: string): Promise<ConnectWalletResult> => {

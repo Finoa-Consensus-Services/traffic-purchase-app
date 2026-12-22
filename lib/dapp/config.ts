@@ -11,6 +11,24 @@ export type WalletPreset = {
   icon?: string;
 };
 
+export const VALA_DAPP_API_URLS: Record<AppNetwork, string> = {
+  mainnet: "https://vala-wallet.cc/api/dapp/v1",
+  testnet: "https://dev.vala-wallet.cc/api/dapp/v1",
+  devnet: "https://dev.vala-wallet.cc/api/dapp/v1",
+};
+
+/** Built-in remote CIP-0103 wallets shown by default under "Other connection methods". */
+export function defaultRemoteWallets(
+  network: AppNetwork = "devnet",
+): WalletPreset[] {
+  return [
+    {
+      label: "Vala",
+      dappApiUrl: VALA_DAPP_API_URLS[network],
+    },
+  ];
+}
+
 function parsePresets(raw: string | undefined): WalletPreset[] {
   if (!raw?.trim()) return [];
   try {
@@ -109,6 +127,10 @@ export function buildAdditionalPartyLayerAdapters(
     seen.add(key);
     adapters.push(adapter);
   };
+
+  for (const preset of defaultRemoteWallets(network)) {
+    addRemote(preset.label, preset.dappApiUrl, preset.icon);
+  }
 
   const gateway = gatewayUrlFromEnv();
   if (gateway) {
